@@ -1,48 +1,34 @@
 # League of Legends Coach
 
-A standalone Windows desktop coaching, live match recorder, and VOD review app for **League of Legends**, styled after the Hextech League Client.
+### [⬇ Download Windows Installer (`League-of-Legends-Coach-Setup.exe`)](https://github.com/dimojoo/league-of-legends-coach/releases/latest/download/League-of-Legends-Coach-Setup.exe)
+
+> **No Node.js or local building required!** Click the link above to download the prebuilt Windows x64 installer directly from GitHub, or double-click **`Install League of Legends Coach.cmd`** if you downloaded this repository as a ZIP.
+>
+> Includes Desktop & Start Menu shortcuts, a full Windows Uninstaller in **Settings → Installed Apps**, and automatic background updates.
+
+---
 
 ## Features
 
-- **In-App MP4 Highlight Player** — Watch your Opening, Kills, Deaths, and Teamfights directly inside the app window without manually scrubbing full games.
-- **Automatic Live Match GPU Recorder** — Detects live matches via League's local Live Client API (`127.0.0.1:2999`), captures with hardware GPU encoding (**NVIDIA NVENC**, **AMD AMF**, **Intel QuickSync**, **MediaFoundation**, or CPU fallback), slices highlight `.mp4` clips right after the Nexus falls, and cleans up the raw full-game temp file. Clips never expire on patch day.
-- **Background Past-Replay Converter (`.rofl` → `.mp4`)** — Converts past current-patch `.rofl` replays in a small off-screen 720p background window without hijacking fullscreen/ultrawide displays, restoring your exact `Config/game.cfg` automatically afterward.
-- **Universal Multi-PC Discovery** — Automatically locates League of Legends across any drive via Riot's Windows install metadata and scans both standard and OneDrive-redirected `Documents\League of Legends\Replays` folders.
-- **AI Vision Coaching** — Review sampled match frames locally with **Ollama** (`gemma3:4b` default), through a signed-in subscription CLI (**Gemini CLI**, **Claude CLI**, **Codex CLI**), via DPAPI-encrypted API keys, or by copying a ready-made contact sheet for any web chat.
-- **Dedicated `config.json` & Built-in Auto-Updater** — Human-editable configuration file plus differential background updates powered by GitHub Releases.
+- **In-App MP4 Highlight Player** — Watch your Opening, Kills, Deaths, and Teamfights directly inside the Hextech-styled desktop window without scrubbing full games.
+- **Direct "What Went Right" & "Mistake" Coaching Verdicts** — Evaluates post-kill overstays, 1vX collapses, exact teamfight win/loss tallies, lane CS/gold leads, grey-screen percentage, damage share, and Control Ward usage instead of asking vague questions.
+- **Live OP.GG & Lolalytics Data Enrichment** — Automatically pulls your live Ranked Tier & LP, Season Champion Pool, per-match OP Score & lobby rank, Control Ward count, meta Core Build/Runes/Skill Order, and lane counter-play advice (no Riot API key needed).
+- **Automatic Live Match GPU Recorder** — Captures live games with hardware GPU encoding (**NVIDIA NVENC**, **AMD AMF**, **Intel QuickSync**, **MediaFoundation**, or CPU fallback), slices highlight `.mp4` clips right after the match, and deletes the raw temp file. Clips never expire on patch day.
+- **Off-Screen Background Past-Replay Converter (`.rofl` → `.mp4`)** — Auto-launches League if closed, renders past current-patch `.rofl` replays in a tucked off-screen 720p background window without hijacking fullscreen/ultrawide monitors, and restores your exact `Config/game.cfg` afterward.
+- **Dedicated `config.json` & Built-in Auto-Updater** — Human-editable configuration file plus differential background updates via GitHub Releases.
 
-## Download & Install (Windows x64)
+---
 
-Download the latest **`League of Legends Coach Setup X.Y.Z.exe`** from [**GitHub Releases**](https://github.com/dimojoo/league-of-legends-coach/releases/latest).
+## For Developers (Optional Source Build)
 
-Includes Desktop & Start Menu shortcuts and a full Windows Uninstaller in **Settings → Installed Apps**.
-
-## Development
+Only needed if you are modifying the source code:
 
 ```powershell
 npm install
 npm test
 npm start
-```
-
-### Build Windows Installer
-
-```powershell
 npm run package
 ```
-
-Outputs `League of Legends Coach Setup <version>.exe`, `.blockmap`, and `latest.yml` in `release/`.
-
-### Publishing a New Release
-
-Bump `"version"` in `package.json`, commit, and push a version tag:
-
-```powershell
-git tag v1.1.0
-git push origin main --tags
-```
-
-The GitHub Actions workflow (`.github/workflows/release.yml`) automatically runs the test suite, builds the Windows NSIS installer + `latest.yml`, and publishes them to GitHub Releases so installed copies auto-update.
 
 ## Disclaimer
 

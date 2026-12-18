@@ -2,14 +2,24 @@ import React, {useState} from 'react'
 import {Activity, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlay, Clapperboard, Crosshair, Funnel, Gamepad2, History, Plus, Radio, RefreshCw, Target, TrendingUp, Trophy, ChartNoAxesColumnIncreasing, FileVideo, Timer, Swords} from 'lucide-react'
 import {Select,Spinner,Avatar,Score,desktop,roleName,fmt,names,avatarStyle,date,clock,ratio} from './common'
 
-function Summary({stats,games,open}) {
+function Summary({stats,games,open,opgg,modal}) {
   const main=stats.champions[0]
   return <section className="summary panel">
     <div className="art" style={avatarStyle(main?.champion)}></div>
     <div className="summaryText">
-      <div className="eyebrow"><Activity size={15}/>Performance</div>
+      <div className="between" style={{flexWrap:'wrap',gap:10}}>
+        <div className="eyebrow"><Activity size={15}/>Performance</div>
+        {opgg ? <div className="opggBanner">
+          <Trophy size={14}/>
+          <b>{opgg.rankLabel}</b>
+          {opgg.winRate!=null&&<span>{opgg.wins}W {opgg.losses}L ({opgg.winRate}%)</span>}
+          {opgg.ladderTopPct!=null&&<small>Top {opgg.ladderTopPct}% {opgg.region}</small>}
+          {opgg.opggUrl&&<a href={opgg.opggUrl} target="_blank" rel="noreferrer">OP.GG ↗</a>}
+          {opgg.lolalyticsUrl&&<a href={opgg.lolalyticsUrl} target="_blank" rel="noreferrer">Lolalytics ↗</a>}
+        </div> : <button className="link" onClick={()=>modal('sync')}><Trophy size={14}/>Connect OP.GG rank &amp; stats</button>}
+      </div>
       <div className="metrics">
-        {[[fmt(stats.winRate,'%'),'Win rate'],[ratio(stats),'KDA'],[fmt(stats.csPerMin),'CS / min'],[fmt(stats.kp,'%'),'Kill participation']].map(([value,name])=>
+        {[[fmt(stats.winRate,'%'),'Local win rate'],[ratio(stats),'KDA'],[fmt(stats.csPerMin),'CS / min'],[fmt(stats.kp,'%'),'Kill participation']].map(([value,name])=>
           <div key={name}><strong>{value}</strong><small>{name}</small></div>)}
       </div>
       <div className="run">
@@ -112,12 +122,12 @@ function Chart({games,open,initial='csPerMin'}) {
   </section>
 }
 
-function Champions({stats}) {
+function Champions({stats,title='Champion performance',subtitle=''}) {
   return <section className="panel champions">
-    <h2>Champion performance</h2>
+    <div className="between"><h2>{title}</h2>{subtitle&&<small>{subtitle}</small>}</div>
     {stats.champions.map(c=><div key={c.champion} className="champRow">
-      <Avatar id={c.champion} size={35}/><div><b>{names(c.champion)}</b><small>{c.games} {c.games===1?'game':'games'}</small></div>
-      <div className="bar"><div style={{width:(c.winRate||0)+'%'}}/></div><b>{fmt(c.winRate,'%')}</b><b>{ratio(c)} KDA</b>
+      <Avatar id={c.champion.replace(/[\s'.]/g,'')} size={35}/><div><b>{names(c.champion)}</b><small>{c.games} {c.games===1?'game':'games'}</small></div>
+      <div className="bar"><div style={{width:(c.winRate||0)+'%'}}/></div><b>{fmt(c.winRate,'%')}</b><b>{c.kda!=null?c.kda+' KDA':ratio(c)+' KDA'}</b>
     </div>)}
   </section>
 }
@@ -142,7 +152,7 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
       <div className="row actions"><button className="primary" onClick={refresh} disabled={checking}><RefreshCw size={16} className={checking?'spin':''}/>{checking?'Scanning…':'Scan League'}</button>
       <button className="secondary" onClick={()=>modal('import')}><Plus size={18}/>Import file</button></div>
     </div>
-    {!reviewing&&!!games.length&&<Summary stats={stats} games={games} open={open}/>}
+    {!reviewing&&!!games.length&&<Summary stats={stats} games={games} open={open} opgg={data.opgg} modal={modal}/>}
     {reviewing&&<div className="row libraryControls"><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Search champion, opponent, role or match ID"/><button className="secondary" onClick={()=>modal('sync')}>Sync Riot history</button></div>}
     {!reviewing&&!games.length&&(!data.watch?.checked || checking ? <section className="panel empty"><Spinner/><h2>Scanning League of Legends files…</h2>
       <p>Reading replays from Documents\League of Legends\Replays and checking the League client.</p></section> :
@@ -155,8 +165,10 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
             <button className="link" onClick={()=>open({id:'DEMO_2026'})}>Sample match<ArrowRight size={16}/></button></>}
       </div></section>)}
     {trends&&!!games.length?<div className="dashboard trends">
-      <Champions stats={stats}/><Chart games={games} open={open}/><Chart games={games} open={open} initial="kp"/><Chart games={games} open={open} initial="damagePerMin"/>
-      <button className="secondary" onClick={()=>modal('sync')}>Sync Riot history</button>
+      <Champions stats={stats} title="Local replay pool" subtitle={games.length+' saved'}/>
+      {data.opgg?.champions?.length>0&&<Champions stats={{champions:data.opgg.champions}} title="OP.GG season pool" subtitle={data.opgg.rankLabel}/>}
+      <Chart games={games} open={open}/><Chart games={games} open={open} initial="kp"/><Chart games={games} open={open} initial="damagePerMin"/>
+      <button className="secondary" onClick={()=>modal('sync')}>Refresh OP.GG &amp; Riot history</button>
     </div>:<div className={'dashboard '+(reviewing?'full':'')}>
       <HistoryList games={reviewing?library:games.length?games:data.games} open={open} all={reviewing} page={page} go={go}/>
       {!reviewing && <aside>
@@ -166,6 +178,7 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
           <button className="primary wide" onClick={()=>pending.length?open(pending[0]):go('reviews')}><CirclePlay size={18}/>{pending.length?(reviewed?'Continue review':'Start review'):'See match reviews'}<ArrowRight size={17}/></button>
         </section>
         {!!games.length&&<><Focus games={games} open={open}/><Chart games={games} open={open}/></>}
+        {data.opgg?.champions?.length>0&&<Champions stats={{champions:data.opgg.champions.slice(0,5)}} title="OP.GG season pool" subtitle={data.opgg.rankLabel}/>}
       </aside>}
     </div>}
     <p className="caption">Based on saved and synced matches. Replay dates use the file date when game history is unavailable.</p>

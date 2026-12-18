@@ -11,9 +11,11 @@ function Header({data,page,go,modal,winState,winAct}) {
   const linked=data?.watch.connected
   const rec=data?.recorder
   const upd=data?.update
-  const accountParts=(data?.account||'').split('#')
+  const accountParts=(data?.account||data?.opgg?.riotId||'').split('#')
   const displayName=accountParts[0] || 'Local Summoner'
-  const tagLine=accountParts[1] ? '#'+accountParts[1] : 'LOCAL'
+  const tagLine=data?.opgg?.rankLabel && data.opgg.rankLabel!=='Unranked'
+    ? data.opgg.rankLabel
+    : (accountParts[1] ? '#'+accountParts[1] : 'LOCAL')
   return <header className="clientHeader" onDoubleClick={e=>{if(!e.target.closest('button'))winAct('toggleMaximize')}}>
     <div className="headerBar">
       <button className="brand" onClick={()=>go('home')} title="League of Legends Coach Home">
@@ -271,13 +273,21 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
       <button className="secondary wide" onClick={()=>modal('sync')}><CloudDownload size={17}/>Sync from Riot history</button>
       <button className="link" onClick={()=>{close();open({id:'DEMO_2026'})}}>Explore a sample match <ChevronRight size={15}/></button>
     </>:<>
-      <p>Fetch ten matches at a time from Riot. Your season totals cover only the matches you import.</p>
-      {!data.hasKey&&<div className="notice"><CircleHelp size={19}/><p>For season sync, add <code>RIOT_API_KEY</code> to the project’s <code>.env</code> and restart. Get a key on the <a href="https://developer.riotgames.com/" target="_blank" rel="noreferrer">Riot Developer Portal</a>. Local replay downloads work without it.</p></div>}
+      <p>Pull your live Rank, LP, Season Champion Pool, and OP Scores directly from <strong>OP.GG</strong> (no API key needed), or sync full match history from Riot.</p>
       <label>Riot ID<input {...field('riotId')} placeholder="Name#Tag"/></label>
       <div className="fieldRow"><label>Platform<select {...field('platform')}>{'NA1 EUW1 EUN1 KR JP1 OC1 BR1 LA1 LA2 RU TR1 TW2 VN2 SG2 TH2 PH2 ME1'.split(' ').map(p=><option key={p}>{p}</option>)}</select></label>
       <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option><option value="">All queues</option></select></label></div>
-      <label>Since<input type="date" {...field('from')}/></label>
-      <button className="primary wide" disabled={busy||!data.hasKey||start===null} onClick={sync}>{busy?<Spinner/>:<CloudDownload size={17}/>}{start?'Sync next 10':'Sync matches'}</button>
+      <button type="button" className="primary wide" disabled={busy||!input.riotId.includes('#')} onClick={()=>run(async()=>{
+        const prof=await desktop.refreshOpgg(input.riotId,input.platform)
+        await reload()
+        setMsg(`Synced OP.GG profile for ${prof.riotId} (${prof.rankLabel}${prof.winRate!=null?' · '+prof.winRate+'% WR':''}).`)
+      })}>{busy?<Spinner/>:<RefreshCw size={16}/>}Sync OP.GG Profile &amp; Stats (Free)</button>
+      <div className="aiBox">
+        <h3>Riot Match-v5 Season Sync <small>(optional)</small></h3>
+        {!data.hasKey&&<div className="notice"><CircleHelp size={19}/><p>Optional: add <code>RIOT_API_KEY</code> to <code>.env</code> for 10-at-a-time Riot history imports. Local replays and OP.GG stats work without any key.</p></div>}
+        <label>Since<input type="date" {...field('from')}/></label>
+        <button className="secondary wide" disabled={busy||!data.hasKey||start===null} onClick={sync}>{busy?<Spinner/>:<CloudDownload size={17}/>}{start?'Sync next 10 from Riot':'Sync Riot Match-v5'}</button>
+      </div>
     </>}
     {msg&&<p role="status" className="notice">{msg}</p>}
   </Modal>

@@ -87,7 +87,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   },[revision,row?.mediaCount,jobStatus])
   if(error)return <div className="empty"><p>{error}</p><button className="secondary" onClick={()=>go('reviews')}>Back to matches</button></div>
   if(!game)return <div className="empty"><Spinner/> Preparing highlights…</div>
-  const {player:p,stats,moments,review,media,demo,replay}=game
+  const {player:p,stats,moments,review,media,demo,replay,opgg}=game
   const clip=media.find(m=>m.key===video)
   const active=moments.find(m=>m.id===selected)||moments[0]
   const activeSeconds=Math.max(1,Math.round(active.end-active.start))
@@ -211,6 +211,41 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>
           })}
         </section>
+        {opgg&&(opgg.match||opgg.matchup)&&<section className="panel coach">
+          <div className="between">
+            <h2><Target size={19}/>OP.GG &amp; Lolalytics matchup intel</h2>
+            <div className="row">
+              {opgg.matchup?.lolalyticsBuildUrl&&<a className="link" href={opgg.matchup.lolalyticsBuildUrl} target="_blank" rel="noreferrer">Lolalytics Build <ExternalLink size={13}/></a>}
+              {opgg.profileUrl&&<a className="link" href={opgg.profileUrl} target="_blank" rel="noreferrer">OP.GG Profile <ExternalLink size={13}/></a>}
+            </div>
+          </div>
+          {opgg.match&&<div className="verdictCard good" style={{borderLeftColor:'var(--gold)'}}>
+            <div className="verdictHead">
+              {opgg.match.opScore!=null&&<span className={'verdictBadge '+(opgg.match.opRank<=3?'good':opgg.match.opRank>=8?'bad':'')}>OP Score {opgg.match.opScore}/10{opgg.match.opRank?` · #${opgg.match.opRank} in lobby`:''}</span>}
+              {opgg.match.averageTier&&<span className="verdictBadge">{opgg.match.averageTier} Avg</span>}
+              {opgg.match.controlWards!=null&&<span className={'verdictBadge '+(opgg.match.controlWards===0?'bad':'good')}>{opgg.match.controlWards} Control {opgg.match.controlWards===1?'Ward':'Wards'}</span>}
+            </div>
+            {opgg.match.items?.length>0&&<p><strong>Your build:</strong> {opgg.match.items.join(' · ')}</p>}
+            {(opgg.match.peakMinute!=null||opgg.match.objectives?.towers!=null)&&<small>
+              {opgg.match.peakMinute!=null&&`Impact peaked at ${opgg.match.peakMinute}:00 (${opgg.match.peakScore})`}
+              {opgg.match.dipMinute!=null&&` · dipped at ${opgg.match.dipMinute}:00 (${opgg.match.dipScore})`}
+              {opgg.match.objectives?.dragons!=null&&` · Team objectives: ${opgg.match.objectives.dragons} Drakes, ${opgg.match.objectives.barons??0} Barons, ${opgg.match.objectives.towers??0} Towers`}
+            </small>}
+          </div>}
+          {opgg.matchup&&<div className="verdictCard">
+            <div className="verdictHead">
+              <span className="verdictBadge">{names(p.champion)}{opgg.matchup.opponent?' vs '+names(opgg.matchup.opponent):''}</span>
+              {opgg.matchup.champWinRate!=null&&<span className="verdictBadge">{opgg.matchup.champWinRate}% Patch WR{opgg.matchup.champTier?` · Tier ${opgg.matchup.champTier}`:''}</span>}
+              {opgg.matchup.laneAdvantage&&<span className={'verdictBadge '+(opgg.matchup.laneAdvantage.toLowerCase()===p.champion.toLowerCase()?'good':'bad')}>{opgg.matchup.laneAdvantage} lane edge</span>}
+            </div>
+            {opgg.matchup.tip&&<p><strong>Counter-play:</strong> {opgg.matchup.tip}</p>}
+            {opgg.matchup.coreItems?.length>0&&<p><strong>Meta core{opgg.matchup.coreWinRate?` (${opgg.matchup.coreWinRate}% WR)`:''}:</strong> {opgg.matchup.coreItems.join(' → ')}{opgg.matchup.boots?' · '+opgg.matchup.boots:''}</p>}
+            {(opgg.matchup.keystone||opgg.matchup.skillOrder)&&<small>
+              {opgg.matchup.keystone&&`Runes: ${opgg.matchup.runesPrimary.join(' / ')}`}
+              {opgg.matchup.skillOrder&&` · Skill max: ${opgg.matchup.skillOrder}`}
+            </small>}
+          </div>}
+        </section>}
         {!demo&&<section className="panel coach">
           <div className="between"><h2><Sparkles size={19}/>AI review</h2>
             <div className="row">
@@ -263,6 +298,41 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               .catch(e=>report(e.message))
           }}><Download size={14}/>Export clip times</button>
         </section>
+        {opgg&&(opgg.match||opgg.matchup)&&<section className="panel coach">
+          <div className="between">
+            <h2><Target size={19}/>OP.GG &amp; Lolalytics matchup intel</h2>
+            <div className="row">
+              {opgg.matchup?.lolalyticsBuildUrl&&<a className="link" href={opgg.matchup.lolalyticsBuildUrl} target="_blank" rel="noreferrer">Lolalytics Build <ExternalLink size={13}/></a>}
+              {opgg.profileUrl&&<a className="link" href={opgg.profileUrl} target="_blank" rel="noreferrer">OP.GG Profile <ExternalLink size={13}/></a>}
+            </div>
+          </div>
+          {opgg.match&&<div className="verdictCard good" style={{borderLeftColor:'var(--gold)'}}>
+            <div className="verdictHead">
+              {opgg.match.opScore!=null&&<span className={'verdictBadge '+(opgg.match.opRank<=3?'good':opgg.match.opRank>=8?'bad':'')}>OP Score {opgg.match.opScore}/10{opgg.match.opRank?` · #${opgg.match.opRank} in lobby`:''}</span>}
+              {opgg.match.averageTier&&<span className="verdictBadge">{opgg.match.averageTier} Avg</span>}
+              {opgg.match.controlWards!=null&&<span className={'verdictBadge '+(opgg.match.controlWards===0?'bad':'good')}>{opgg.match.controlWards} Control {opgg.match.controlWards===1?'Ward':'Wards'}</span>}
+            </div>
+            {opgg.match.items?.length>0&&<p><strong>Your build:</strong> {opgg.match.items.join(' · ')}</p>}
+            {(opgg.match.peakMinute!=null||opgg.match.objectives?.towers!=null)&&<small>
+              {opgg.match.peakMinute!=null&&`Impact peaked at ${opgg.match.peakMinute}:00 (${opgg.match.peakScore})`}
+              {opgg.match.dipMinute!=null&&` · dipped at ${opgg.match.dipMinute}:00 (${opgg.match.dipScore})`}
+              {opgg.match.objectives?.dragons!=null&&` · Team objectives: ${opgg.match.objectives.dragons} Drakes, ${opgg.match.objectives.barons??0} Barons, ${opgg.match.objectives.towers??0} Towers`}
+            </small>}
+          </div>}
+          {opgg.matchup&&<div className="verdictCard">
+            <div className="verdictHead">
+              <span className="verdictBadge">{names(p.champion)}{opgg.matchup.opponent?' vs '+names(opgg.matchup.opponent):''}</span>
+              {opgg.matchup.champWinRate!=null&&<span className="verdictBadge">{opgg.matchup.champWinRate}% Patch WR{opgg.matchup.champTier?` · Tier ${opgg.matchup.champTier}`:''}</span>}
+              {opgg.matchup.laneAdvantage&&<span className={'verdictBadge '+(opgg.matchup.laneAdvantage.toLowerCase()===p.champion.toLowerCase()?'good':'bad')}>{opgg.matchup.laneAdvantage} lane edge</span>}
+            </div>
+            {opgg.matchup.tip&&<p><strong>Counter-play:</strong> {opgg.matchup.tip}</p>}
+            {opgg.matchup.coreItems?.length>0&&<p><strong>Meta core{opgg.matchup.coreWinRate?` (${opgg.matchup.coreWinRate}% WR)`:''}:</strong> {opgg.matchup.coreItems.join(' → ')}{opgg.matchup.boots?' · '+opgg.matchup.boots:''}</p>}
+            {(opgg.matchup.keystone||opgg.matchup.skillOrder)&&<small>
+              {opgg.matchup.keystone&&`Runes: ${opgg.matchup.runesPrimary.join(' / ')}`}
+              {opgg.matchup.skillOrder&&` · Skill max: ${opgg.matchup.skillOrder}`}
+            </small>}
+          </div>}
+        </section>}
         {!demo&&<section className="panel coach"><h2>My notes</h2>
           <textarea rows="4" maxLength={5000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="What will you practice next game?"/>
           <div className="between"><button className="secondary" onClick={()=>edit({notes})}><Save size={15}/>Save notes</button>

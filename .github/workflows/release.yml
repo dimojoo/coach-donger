@@ -35,6 +35,11 @@ jobs:
           node build.mjs
           if ("${{ github.ref_type }}" -eq "tag") {
             npx electron-builder --win nsis --publish always
+            $verExe = Get-ChildItem release\League-of-Legends-Coach-Setup-*.exe | Select-Object -First 1
+            if ($verExe) {
+              Copy-Item $verExe.FullName "release\League-of-Legends-Coach-Setup.exe" -Force
+              gh release upload "${{ github.ref_name }}" "release\League-of-Legends-Coach-Setup.exe" --clobber
+            }
           } else {
             npx electron-builder --win nsis --publish never
           }

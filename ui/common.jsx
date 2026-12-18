@@ -55,6 +55,7 @@ export const desktop = {
   pickReplayFolder: () => invoke('coach:pickReplayFolder'),
   pickLeagueDir: () => invoke('coach:pickLeagueDir'),
   openConfig: () => invoke('coach:openConfig'),
+  refreshOpgg: (riotId, platform) => invoke('coach:opggRefresh', { riotId, platform }),
   checkUpdate: () => invoke('coach:updateCheck'),
   downloadUpdate: () => invoke('coach:updateDownload'),
   installUpdate: () => invoke('coach:updateInstall'),

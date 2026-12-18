@@ -16,6 +16,7 @@ import { LiveRecorder } from '../lib/live-recorder.mjs'
 import { openConfig } from '../lib/config.mjs'
 import { resolveLeagueInstallDir, setConfiguredLeaguePaths } from '../lib/league-paths.mjs'
 import { AppUpdater, parseFeedSpec } from '../lib/updater.mjs'
+import { buildOpggVerdicts, OpggService, pairOpggMatch, platformToOpggRegion } from '../lib/opgg.mjs'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
 if (app.isPackaged) app.setName('League of Legends Coach')
@@ -197,6 +198,10 @@ const liveRecorder = new LiveRecorder({
   watcher,
   onChange: notifyWindow
 })
+const opgg = new OpggService({
+  ...store,
+  onChange: notifyWindow
+})
 const updater = new AppUpdater({
   version: app.getVersion(),
   isPackaged: app.isPackaged,
@@ -219,6 +224,7 @@ const meta = () => ({
 const overview = () => ({
   ...library.overview(),
   ai: publicAiSettings(),
+  opgg: opgg.getProfileSnapshot(),
   config: cfgStore.config,
   configPath: cfgStore.configPath,
   detectedInstallDir: resolveLeagueInstallDir(),
@@ -394,17 +400,44 @@ function roflFor(id) {
   return existsSync(fallback) ? fallback : null
 }
 
-function gameDetailWithReplay(id, player) {
+async function gameDetailWithReplay(id, player) {
   const detail = library.detail(id, Number(player) || undefined)
   if (detail.demo) {
-    return { ...detail, replay: { hasRofl: false, fileName: null, installedPatch: '', compatible: false, canOpen: false } }
+    return {
+      ...detail,
+      opgg: null,
+      replay: { hasRofl: false, fileName: null, installedPatch: '', compatible: false, canOpen: false }
+    }
   }
   const roflPath = roflFor(id)
   const installedPatch = readInstalledPatch()
   const compatible = !installedPatch || !detail.patch || installedPatch === detail.patch
   const canOpen = compatible && (!!roflPath || detail.source === 'client')
+
+  const opponent = detail.participants.find(
+    p => p.team !== detail.player.team && p.role && p.role === detail.player.role
+  )?.champion || ''
+
+  let matchup = null
+  if (process.env.COACH_SMOKE_TEST !== '1') {
+    matchup = await Promise.race([
+      opgg.getMatchup({ champion: detail.player.champion, opponent, role: detail.player.role }),
+      new Promise(resolve => setTimeout(() => resolve(null), 4000))
+    ]).catch(() => null)
+  }
+  const profile = opgg.getProfileSnapshot()
+  const pairedMatch = pairOpggMatch(profile?.recentMatches, detail, detail.player)
+  const extraVerdicts = buildOpggVerdicts({
+    pairedMatch,
+    matchup,
+    player: detail.player,
+    duration: detail.duration
+  })
+
   return {
     ...detail,
+    tips: [...extraVerdicts, ...detail.tips].slice(0, 6),
+    opgg: (pairedMatch || matchup) ? { match: pairedMatch, matchup, profileUrl: profile?.opggUrl || '' } : null,
     replay: {
       hasRofl: !!roflPath,
       fileName: roflPath ? path.basename(roflPath) : null,
@@ -720,6 +753,17 @@ function registerIpc() {
     return { copied: 'image' }
   })
 
+  handle('coach:opggRefresh', async ({ riotId, platform }) => {
+    if (typeof riotId === 'string' && riotId.includes('#')) {
+      db.riotName = riotId.trim()
+      save()
+    }
+    const region = platform ? platformToOpggRegion(platform) : undefined
+    const profile = await opgg.refreshProfile({ force: true, riotId, region })
+    if (!profile) throw new Error('Could not find that Riot ID on OP.GG. Check Name#TAG and region.')
+    return profile
+  })
+
   handle('coach:updateCheck', () => updater.checkForUpdates({ manual: true }))
   handle('coach:updateDownload', () => updater.downloadUpdate())
   handle('coach:updateInstall', () => updater.installUpdate())
@@ -799,7 +843,7 @@ function createWindow() {
   mainWindow.on('blur', sendWindowState)
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\/developer\.riotgames\.com\//.test(url)) {
+    if (/^https:\/\/(?:developer\.riotgames\.com|www\.op\.gg|lolalytics\.com)\//.test(url)) {
       shell.openExternal(url)
     }
     return { action: 'deny' }
@@ -865,6 +909,9 @@ if (!singleLock) {
     const pollAndNotify = async () => {
       await watcher.poll()
       await liveRecorder.processPending().catch(() => {})
+      if (process.env.COACH_SMOKE_TEST !== '1') {
+        opgg.refreshProfile().catch(() => {})
+      }
       notifyWindow()
     }
     await pollAndNotify()
