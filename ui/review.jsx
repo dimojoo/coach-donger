@@ -22,7 +22,7 @@ function AddVideo({game,tools,close,start,checkTools,report}){
     choose({filePath,name:dropped.name})
   }
   return <Modal title="Add video" close={close}>
-    <p>Coach Heimer will cut {game.clips.length} clips totaling {clock(game.reviewSeconds)} directly from your recording on disk. Overlapping moments share a clip.</p>
+    <p>Coach Donger will cut {game.clips.length} clips totaling {clock(game.reviewSeconds)} directly from your recording on disk. Overlapping moments share a clip.</p>
     <button type="button" className="drop" onClick={pick} onDragOver={e=>e.preventDefault()} onDrop={drop}>
       <Upload size={26}/><b>{file?.name || 'Choose a game recording'}</b><small>MP4 or WebM · reads directly from disk</small>
     </button>

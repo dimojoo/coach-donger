@@ -1,15 +1,15 @@
 {
-  "name": "coach-heimer",
-  "productName": "Coach Heimer",
+  "name": "coach-donger",
+  "productName": "Coach Donger",
   "private": true,
-  "version": "1.4.3",
-  "description": "Coach Heimer — Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
+  "version": "1.5.0",
+  "description": "Coach Donger — Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
   "author": "dimojoo",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dimojoo/coach-heimer.git"
+    "url": "https://github.com/dimojoo/coach-donger.git"
   },
-  "homepage": "https://github.com/dimojoo/coach-heimer",
+  "homepage": "https://github.com/dimojoo/coach-donger",
   "type": "module",
   "main": "electron/main.mjs",
   "engines": {
@@ -40,8 +40,8 @@
     "react-dom": "^19.3.1"
   },
   "build": {
-    "appId": "com.coachheimer.app",
-    "productName": "Coach Heimer",
+    "appId": "com.coachdonger.app",
+    "productName": "Coach Donger",
     "asar": false,
     "compression": "maximum",
     "generateUpdatesFilesForAllChannels": true,
@@ -49,7 +49,7 @@
       {
         "provider": "github",
         "owner": "dimojoo",
-        "repo": "coach-heimer"
+        "repo": "coach-donger"
       }
     ],
     "directories": {
@@ -72,7 +72,7 @@
         }
       ],
       "icon": "assets/icon.ico",
-      "artifactName": "Coach-Heimer-Setup-${version}.${ext}",
+      "artifactName": "Coach-Donger-Setup-${version}.${ext}",
       "signAndEditExecutable": true
     },
     "nsis": {
@@ -81,8 +81,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Coach Heimer",
-      "uninstallDisplayName": "Coach Heimer",
+      "shortcutName": "Coach Donger",
+      "uninstallDisplayName": "Coach Donger",
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "installerHeaderIcon": "assets/icon.ico",

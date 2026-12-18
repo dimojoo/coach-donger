@@ -350,7 +350,7 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
     {!reviewing&&!hasAnyData&&(!data.watch?.checked || checking ? <section className="panel empty"><Spinner/><h2>Scanning League of Legends files…</h2>
       <p>Reading replays from Documents\League of Legends\Replays and checking the League client.</p></section> :
       <section className="panel empty"><h2>{data.games.length?'No confirmed games in this range':'No League games found yet'}</h2>
-      <p>{data.games.length?'Open a match and confirm your player, or choose a different date range.':'Coach Heimer automatically checks Documents\\League of Legends\\Replays, your open League client, and your OP.GG Ranked history.'}</p>
+      <p>{data.games.length?'Open a match and confirm your player, or choose a different date range.':'Coach Donger automatically checks Documents\\League of Legends\\Replays, your open League client, and your OP.GG Ranked history.'}</p>
       <div className="row actions">
         {data.games.length?<button className="primary" onClick={()=>go('reviews')}>Match reviews<ArrowRight size={16}/></button>:
           <><button className="primary" onClick={refresh}><RefreshCw size={16}/>Scan League again</button>

@@ -35,10 +35,10 @@ jobs:
           node build.mjs
           if ("${{ github.ref_type }}" -eq "tag") {
             npx electron-builder --win nsis --publish always
-            $verExe = Get-ChildItem release\Coach-Heimer-Setup-*.exe | Select-Object -First 1
+            $verExe = Get-ChildItem release\Coach-Donger-Setup-*.exe | Select-Object -First 1
             if ($verExe) {
-              Copy-Item $verExe.FullName "release\Coach-Heimer-Setup.exe" -Force
-              gh release upload "${{ github.ref_name }}" "release\Coach-Heimer-Setup.exe" --clobber
+              Copy-Item $verExe.FullName "release\Coach-Donger-Setup.exe" -Force
+              gh release upload "${{ github.ref_name }}" "release\Coach-Donger-Setup.exe" --clobber
             }
           } else {
             npx electron-builder --win nsis --publish never
@@ -47,7 +47,7 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Coach-Heimer-Windows
+          name: Coach-Donger-Windows
           path: |
             release/*.exe
             release/*.blockmap

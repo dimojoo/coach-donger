@@ -22,7 +22,7 @@ import { connectClient } from '../lib/client.mjs'
 import { buildFullGameStateBrief, normalizeTimelineState } from '../lib/gamestate.mjs'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
-if (app.isPackaged) app.setName('Coach Heimer')
+if (app.isPackaged) app.setName('Coach Donger')
 const envCandidates = app.isPackaged
   ? [path.join(path.dirname(process.execPath), '.env'), path.join(app.getPath('userData'), '.env')]
   : [path.join(project, '.env')]
@@ -60,7 +60,8 @@ const types = {
 const legacyDataDirs = [
   path.join(app.getPath('appData'), 'League Coach', 'data'),
   path.join(app.getPath('appData'), 'League of Legends Coach', 'data'),
-  path.join(app.getPath('appData'), 'CoachHeimer', 'data')
+  path.join(app.getPath('appData'), 'CoachHeimer', 'data'),
+  path.join(app.getPath('appData'), 'Coach Heimer', 'data')
 ]
 const existingLegacyData = legacyDataDirs.find(dir => existsSync(dir))
 const defaultDataDir = app.isPackaged
@@ -880,7 +881,7 @@ function createWindow() {
     show: !smoke,
     frame: false,
     thickFrame: true,
-    title: 'Coach Heimer',
+    title: 'Coach Donger',
     icon: existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#010a13',
     autoHideMenuBar: true,

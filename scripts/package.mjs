@@ -12,7 +12,7 @@ if (!existsSync(path.join(electronDist, 'electron.exe'))) {
   throw new Error('Electron runtime binary not found in node_modules/electron/dist.')
 }
 
-const appTitle = 'Coach Heimer'
+const appTitle = 'Coach Donger'
 const legacyDir = path.join(project, 'release', 'League Coach-win32-x64')
 const outDir = path.join(project, 'release', `${appTitle}-win32-x64`)
 await rm(legacyDir, { recursive: true, force: true }).catch(() => {})
@@ -54,7 +54,7 @@ await cp(ffmpegSrc, ffmpegDst, { recursive: true })
 
 const pkg = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8'))
 const runtimePkg = {
-  name: 'coach-heimer',
+  name: 'coach-donger',
   productName: appTitle,
   version: pkg.version,
   private: true,
