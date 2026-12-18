@@ -115,6 +115,68 @@ function Scoreboard({game,player,demo,onSelectPlayer}) {
   </section>
 }
 
+function parseClockSec(str) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(str || '').trim())
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+function highlightInlineTimes(text, onJump) {
+  if (!text) return null
+  const parts = String(text).split(/(\b\d{1,2}:\d{2}(?:[–-]\d{1,2}:\d{2})?\b)/g)
+  return parts.map((part, idx) => {
+    const m = /^(\d{1,2}:\d{2})(?:[–-]\d{1,2}:\d{2})?$/.exec(part)
+    if (!m) return <React.Fragment key={idx}>{part}</React.Fragment>
+    const sec = parseClockSec(m[1])
+    return <button key={idx} type="button" className="aiInlineTime" onClick={() => sec != null && onJump?.(sec)} title={`Jump to ${m[1]}`}>{part}</button>
+  })
+}
+
+function AiVerdicts({ text, onJump }) {
+  const blocks = String(text || '').trim().split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean)
+  if (!blocks.length) return null
+  return <div className="aiVerdictList">
+    {blocks.map((block, i) => {
+      const m = /^(?:\*\*)?(\d{1,2}:\d{2})(?:\*\*)?\s+\[(RIGHT|WRONG)\]\s*([\s\S]+)$/i.exec(block)
+      if (!m) {
+        return <div key={i} className="aiCard note">
+          <p className="aiBody">{highlightInlineTimes(block, onJump)}</p>
+        </div>
+      }
+      const timeStr = m[1]
+      const timeSec = parseClockSec(timeStr)
+      const isRight = m[2].toUpperCase() === 'RIGHT'
+      let rest = m[3].trim()
+      let title = ''
+      const colonIdx = rest.indexOf(':')
+      if (colonIdx > 0 && colonIdx <= 90 && !/^(?:Fix|http)/i.test(rest.slice(0, colonIdx))) {
+        title = rest.slice(0, colonIdx).replace(/^\*\*|\*\*$/g, '').trim()
+        rest = rest.slice(colonIdx + 1).trim()
+      }
+      let body = rest
+      let fix = ''
+      const fixMatch = /\s+(?:\*\*)?Fix:(?:\*\*)?\s+([\s\S]+)$/i.exec(rest)
+      if (fixMatch) {
+        body = rest.slice(0, fixMatch.index).trim()
+        fix = fixMatch[1].trim()
+      }
+      return <div key={i} className={'aiCard ' + (isRight ? 'good' : 'bad')}>
+        <div className="aiCardHead">
+          <button type="button" className="aiTimePill" onClick={() => timeSec != null && onJump?.(timeSec)} title={`Jump video to ${timeStr}`}>
+            <Play size={11}/>{timeStr}
+          </button>
+          <span className={'verdictBadge ' + (isRight ? 'good' : 'bad')}>{isRight ? 'Right' : 'Wrong'}</span>
+          {title && <h3>{title}</h3>}
+        </div>
+        {body && <p className="aiBody">{highlightInlineTimes(body, onJump)}</p>}
+        {fix && <div className="aiFixBox">
+          <span className="aiFixTag">Fix</span>
+          <span>{highlightInlineTimes(fix, onJump)}</span>
+        </div>}
+      </div>
+    })}
+  </div>
+}
+
 function AddVideo({game,tools,close,start,checkTools,report}){
   const [file,choose]=useState(null)
   const [offset,shift]=useState(0)
@@ -421,7 +483,22 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               <button className="icon" onClick={checkTools} title="Refresh AI status"><RefreshCw size={16}/></button>
             </div>
           </div>
-          {review.ai&&<div className="tip"><p className="notes">{review.ai.text}</p></div>}
+          {review.ai&&<AiVerdicts text={review.ai.text} onJump={sec=>{
+            const hit=media.find(c=>c.start!=null&&c.start<=sec&&sec<=c.end)
+            const nearestMoment=moments.reduce((best,m)=>!best||Math.abs(m.time-sec)<Math.abs(best.time-sec)?m:best,null)
+            if(nearestMoment) select(nearestMoment.id)
+            if(hit){
+              setAutoPlayClip(true)
+              play(hit.key)
+              setTimeout(()=>{
+                if(videoRef.current){
+                  videoRef.current.currentTime=Math.max(0,sec-hit.start)
+                  videoRef.current.play?.().catch(()=>{})
+                }
+              },80)
+              mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
+            }
+          }}/>}
           <p>Get direct coaching on your {p.role==='JUNGLE'?'first clear':'first 3 waves'} and key clips using your full map state, climb trends, and matchup.</p>
           {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
           <div className="row actions">
