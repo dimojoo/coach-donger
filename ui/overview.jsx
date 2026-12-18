@@ -130,11 +130,59 @@ function ClimbRoadmap({climb,opgg,open,modal,compact=false}) {
   </section>
 }
 
+function mergeHistoryWithOpgg(localGames, opgg) {
+  const opggMatches = opgg?.allMatches?.length ? opgg.allMatches : (opgg?.recentMatches || [])
+  if (!opggMatches.length) return localGames
+  const out = [...localGames]
+  const roleMap = { TOP: 'TOP', JUNGLE: 'JUNGLE', MID: 'MIDDLE', MIDDLE: 'MIDDLE', ADC: 'BOTTOM', BOTTOM: 'BOTTOM', SUPPORT: 'UTILITY', UTILITY: 'UTILITY' }
+  const queueMap = { SOLORANKED: 'Ranked Solo/Duo', FLEXRANKED: 'Ranked Flex', NORMAL: 'Normal', ARAM: 'ARAM' }
+  for (const m of opggMatches) {
+    if (!m?.champion) continue
+    const dup = localGames.some(g =>
+      Math.abs((g.playedAt || 0) - (m.createdAtMs || 0)) < 1_800_000 &&
+      Math.abs((g.duration || 0) - (m.duration || 0)) <= 45
+    )
+    if (dup) continue
+    out.push({
+      id: 'OPGG_' + (m.id || `${m.createdAtMs}_${m.champion}`),
+      playedAt: m.createdAtMs || 0,
+      duration: m.duration || 0,
+      queue: queueMap[m.queue] || m.queue || 'Ranked',
+      confirmed: true,
+      reviewed: false,
+      mediaCount: 0,
+      available: false,
+      opggOnly: true,
+      opggRecord: m,
+      opggUrl: opgg?.opggUrl || '',
+      player: {
+        champion: m.champion,
+        role: roleMap[String(m.position || '').toUpperCase()] || '',
+        win: m.win,
+        kills: m.kills ?? 0,
+        deaths: m.deaths ?? 0,
+        assists: m.assists ?? 0
+      },
+      stats: {
+        kills: m.kills ?? 0,
+        deaths: m.deaths ?? 0,
+        assists: m.assists ?? 0,
+        csPerMin: m.csPerMin ?? null,
+        kp: m.kp ?? null,
+        kda: m.kda ?? null
+      },
+      seconds: 0
+    })
+  }
+  return out.sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0))
+}
+
 function HistoryList({games,open,all,page,go,modal,keep=10}) {
   const [filter,setFilter]=useState('all')
-  const [showCount,setShowCount]=useState(all?'20':'10')
+  const [showCount,setShowCount]=useState(all?'50':'20')
+  const [expandedOpgg,setExpandedOpgg]=useState(null)
   const rows=games.filter(g=>filter==='all'||filter==='win'&&g.player.win||filter==='loss'&&g.player.win===false||
-    filter==='todo'&&!g.reviewed||filter==='done'&&g.reviewed||filter==='video'&&(g.mediaCount||g.available))
+    filter==='todo'&&!g.reviewed&&!g.opggOnly||filter==='done'&&g.reviewed||filter==='video'&&(g.mediaCount||g.available))
   const limit=showCount==='all'?rows.length:Number(showCount)
   const visible=rows.slice(0,limit)
   const showOptions=[
@@ -161,38 +209,59 @@ function HistoryList({games,open,all,page,go,modal,keep=10}) {
       </div>
     </div>
     <div className="gameList">
-      <div className="gameRow tableHead"><span>Matchup</span><span>Result</span><span>K / D / A</span><span>CS/min</span><span>Review time</span><span/></div>
+      <div className="gameRow tableHead"><span>Matchup</span><span>Result</span><span>K / D / A</span><span>CS/min</span><span>Review / OP</span><span/></div>
       {visible.map((g,idx)=>{
         const p=g.player
         const outcome=p.win===true?' won':p.win===false?' lost':''
         const hasVod=g.mediaCount>0
         const hasReplay=g.available
-        return <button key={g.id} className={'gameRow item'+outcome} onClick={()=>open(g)}>
-          <span className="matchup">
-            <Avatar id={p.champion} size={40}/>
-            <span><b>{names(p.champion)}</b> {g.opponent && <span className="opponent"><i>vs</i> {names(g.opponent)}</span>}
-              <small>
-                {g.confirmed?roleName[p.role] || 'League':'Choose player'} <em>·</em> {date(g.playedAt)}
-                {hasVod ? <span className="vodTag ready"><FileVideo size={11}/>VOD ready</span>
-                  : hasReplay ? <span className="vodTag replay">Replay ready</span>
-                  : idx < keep ? <span className="vodTag pending">Last {keep}</span> : null}
-              </small>
+        const rec=g.opggRecord
+        const isExpanded=g.opggOnly && expandedOpgg===g.id
+        return <React.Fragment key={g.id}>
+          <button className={'gameRow item'+outcome+(g.opggOnly?' opggRow':'')} onClick={()=>g.opggOnly?setExpandedOpgg(isExpanded?null:g.id):open(g)}>
+            <span className="matchup">
+              <Avatar id={p.champion} size={40}/>
+              <span><b>{names(p.champion)}</b> {g.opponent && <span className="opponent"><i>vs</i> {names(g.opponent)}</span>}
+                <small>
+                  {g.confirmed?roleName[p.role] || g.queue || 'League':'Choose player'} <em>·</em> {date(g.playedAt)}
+                  {g.opggOnly ? <span className="vodTag opgg">OP.GG{rec?.averageTier?` · ${rec.averageTier}`:''}</span>
+                    : hasVod ? <span className="vodTag ready"><FileVideo size={11}/>VOD ready</span>
+                    : hasReplay ? <span className="vodTag replay">Replay ready</span>
+                    : idx < keep ? <span className="vodTag pending">Last {keep}</span> : null}
+                </small>
+              </span>
             </span>
-          </span>
-          <span><b className={p.win?'green':'red'}>{p.win==null?'Unknown':p.win?'Victory':'Defeat'}</b><small>{clock(g.duration)}</small></span>
-          <span><Score p={p}/><small>{ratio(g.stats)} KDA</small></span>
-          <span className="farm">{fmt(g.stats.csPerMin)}</span>
-          <span className="length">{g.reviewed?<Check size={16} className="green"/>:<CirclePlay size={16}/>}{g.reviewed?'Reviewed':clock(g.seconds)}</span>
-          <ChevronRight className="next" size={17}/>
-        </button>
+            <span><b className={p.win?'green':'red'}>{p.win==null?'Unknown':p.win?'Victory':'Defeat'}</b><small>{clock(g.duration)}</small></span>
+            <span><Score p={p}/><small>{ratio(g.stats)} KDA</small></span>
+            <span className="farm">{fmt(g.stats.csPerMin)}</span>
+            <span className="length">{g.opggOnly
+              ? (rec?.opScore!=null?<><b>OP {rec.opScore}</b>{rec.opRank?<small>#{rec.opRank}</small>:null}</>:<small>OP.GG record</small>)
+              : <>{g.reviewed?<Check size={16} className="green"/>:<CirclePlay size={16}/>}{g.reviewed?'Reviewed':clock(g.seconds)}</>}</span>
+            <ChevronRight className="next" size={17}/>
+          </button>
+          {isExpanded&&rec&&<div className="opggExpand">
+            <div className="row" style={{flexWrap:'wrap',gap:12}}>
+              {rec.items?.length>0&&<small><strong>Build:</strong> {rec.items.join(' · ')}</small>}
+              {rec.kp!=null&&<small><strong>KP:</strong> {rec.kp}%</small>}
+              {rec.damagePerMin!=null&&<small><strong>DMG/m:</strong> {rec.damagePerMin}</small>}
+              {rec.goldPerMin!=null&&<small><strong>Gold/m:</strong> {rec.goldPerMin}</small>}
+              {rec.controlWards!=null&&<small><strong>Control Wards:</strong> {rec.controlWards}</small>}
+              {rec.peakMinute!=null&&<small><strong>OP Peak:</strong> {rec.peakMinute}:00 ({rec.peakScore})</small>}
+            </div>
+            <div className="row" style={{gap:12}}>
+              {g.opggUrl&&<a className="link" href={g.opggUrl} target="_blank" rel="noreferrer">Open on OP.GG <ExternalLink size={13}/></a>}
+              {modal&&<button className="link muted" onClick={()=>modal('sync')}>Need full timeline / older history? Sync Riot API →</button>}
+            </div>
+          </div>}
+        </React.Fragment>
       })}
     </div>
     {!rows.length && <p className="empty">No matches for this filter.</p>}
     {limit<rows.length?<button className="link more" onClick={nextCount}>Show more games ({rows.length-limit} remaining) <ArrowRight size={16}/></button>:
       page==='home'&&<button className="link more" onClick={()=>go('reviews')}>All match reviews <ArrowRight size={16}/></button>}
-    {modal&&games.length<50&&<div className="between historySyncBar">
-      <small>League’s client only stores ~20 recent games locally. Load hundreds or 1,000+ games from your full season via Riot Match-v5.</small>
-      <button className="link" onClick={()=>modal('sync')}>Sync full season <ArrowRight size={14}/></button>
+    {modal&&<div className="between historySyncBar">
+      <small>Showing local games + accumulated OP.GG match records. Optional Riot API key lets you pull 1,000+ historical games &amp; timelines.</small>
+      <button className="link" onClick={()=>modal('sync')}>Sync Riot / OP.GG <ArrowRight size={14}/></button>
     </div>}
   </section>
 }
@@ -336,7 +405,9 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
   const hasAnyData=games.length>0 || !!climb?.timelineGames?.length
   const pending=games.filter(g=>!g.reviewed)
   const reviewed=games.length-pending.length
-  const library=data.games.filter(g=>[g.id,g.player.champion,names(g.player.champion),g.opponent,roleName[g.player.role]].join(' ').toLowerCase().includes(keyword.trim().toLowerCase()))
+  const mergedGames=mergeHistoryWithOpgg(games.length?games:data.games, data.opgg)
+  const mergedLibrary=mergeHistoryWithOpgg(data.games, data.opgg)
+  const library=mergedLibrary.filter(g=>[g.id,g.player.champion,names(g.player.champion),g.opponent,roleName[g.player.role],g.queue].join(' ').toLowerCase().includes(keyword.trim().toLowerCase()))
   return <>
     <div className="pageTitle between">
       <div className="row"><h1>{reviewing?'Match reviews':trends?'Rank climb & trends':'Overview'}</h1>
@@ -367,7 +438,7 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
       <Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open} initial="kp"/>
       <button className="secondary" onClick={()=>modal('sync')}>Refresh OP.GG &amp; Riot history</button>
     </div>:<div className={'dashboard '+(reviewing?'full':'')}>
-      <HistoryList games={reviewing?library:games.length?games:data.games} open={open} all={reviewing} page={page} go={go} modal={modal} keep={data.settings.keep}/>
+      <HistoryList games={reviewing?library:mergedGames} open={open} all={reviewing} page={page} go={go} modal={modal} keep={data.settings.keep}/>
       {!reviewing && <aside>
         <section className="panel progress">
           <div className="between"><h2>Latest {Math.min(data.settings.keep, games.length || data.settings.keep)} VOD progress</h2><span className="fraction">{games.slice(0,data.settings.keep).filter(g=>g.reviewed).length} / {Math.min(data.settings.keep, games.length)}</span></div>
