@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <linearGradient id="lolGold" x1="20" y1="3" x2="20" y2="37" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F0E6D2"/>
+      <stop offset="42%" stop-color="#C89B3C"/>
+      <stop offset="100%" stop-color="#785A28"/>
+    </linearGradient>
+    <linearGradient id="lolGoldSoft" x1="20" y1="6" x2="20" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C8AA6E"/>
+      <stop offset="100%" stop-color="#463714"/>
+    </linearGradient>
+    <linearGradient id="hexBlue" x1="20" y1="7" x2="20" y2="33" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0AC8B9"/>
+      <stop offset="100%" stop-color="#005A82"/>
+    </linearGradient>
+  </defs>
+  <polygon points="20,2 35,10.5 35,29.5 20,38 5,29.5 5,10.5" fill="#091428" stroke="url(#lolGold)" stroke-width="1.6"/>
+  <polygon points="20,5.5 32,12.3 32,27.7 20,34.5 8,27.7 8,12.3" fill="none" stroke="url(#lolGoldSoft)" stroke-width="0.9" opacity="0.85"/>
+  <path d="M13.5 11h5.2v14.2h8.8v3.8H13.5V11Z" fill="url(#lolGold)"/>
+  <polygon points="24.5,11 28,14.5 24.5,18 21,14.5" fill="url(#hexBlue)"/>
+</svg>

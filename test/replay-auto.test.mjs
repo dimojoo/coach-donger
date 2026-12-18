@@ -1,0 +1,141 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import {
+  applyBackgroundReplayCfg,
+  autoRecordHighlights,
+  ensureReplayApiEnabled,
+  openReplayForMatch,
+  readInstalledPatch,
+  recoverGameCfgBackup
+} from '../lib/replay-auto.mjs'
+
+test('ensureReplayApiEnabled enables EnableReplayApi=1 while preserving CRLF and CfgVersion', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'coach-cfg-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const cfgDir = path.join(dir, 'Config')
+  await mkdir(cfgDir, { recursive: true })
+  const cfgFile = path.join(cfgDir, 'game.cfg')
+  await writeFile(cfgFile, '[General]\r\nEnableReplayApi=0\r\nCfgVersion=16.24.846.9498\r\nWidth=5120\r\n', 'utf8')
+
+  assert.equal(readInstalledPatch(dir), '16.24')
+  const res = await ensureReplayApiEnabled(dir)
+  assert.equal(res.updated, true)
+  const updated = await readFile(cfgFile, 'utf8')
+  assert.match(updated, /EnableReplayApi=1\r\n/)
+  assert.match(updated, /Width=5120\r\n/)
+  const second = await ensureReplayApiEnabled(dir)
+  assert.equal(second.updated, false)
+})
+
+test('applyBackgroundReplayCfg switches to 1280x720 windowed and restores exact fullscreen settings', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'coach-bgcfg-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const cfgDir = path.join(dir, 'Config')
+  await mkdir(cfgDir, { recursive: true })
+  const cfgFile = path.join(cfgDir, 'game.cfg')
+  const original = '[General]\r\nEnableReplayApi=1\r\nHeight=1440\r\nWidth=5120\r\nWindowMode=0\r\n[HUD]\r\nWidth=100\r\n'
+  await writeFile(cfgFile, original, 'utf8')
+
+  const bg = await applyBackgroundReplayCfg(dir)
+  assert.equal(bg.applied, true)
+  assert.equal(existsSync(cfgFile + '.coach-bak'), true)
+
+  const during = await readFile(cfgFile, 'utf8')
+  assert.match(during, /WindowMode=1\r\n/)
+  assert.match(during, /Width=1280\r\n/)
+  assert.match(during, /Height=720\r\n/)
+  // Must not alter other sections
+  assert.match(during, /\[HUD\]\r\nWidth=100\r\n/)
+
+  await bg.restore()
+  assert.equal(existsSync(cfgFile + '.coach-bak'), false)
+  assert.equal(await readFile(cfgFile, 'utf8'), original)
+})
+
+test('recoverGameCfgBackup restores leftover backup after an interrupted conversion', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'coach-recover-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const cfgDir = path.join(dir, 'Config')
+  await mkdir(cfgDir, { recursive: true })
+  const cfgFile = path.join(cfgDir, 'game.cfg')
+  const original = '[General]\r\nEnableReplayApi=1\r\nWidth=5120\r\nHeight=1440\r\nWindowMode=0\r\n'
+  await writeFile(cfgFile, '[General]\r\nWindowMode=1\r\nWidth=1280\r\nHeight=720\r\n', 'utf8')
+  await writeFile(cfgFile + '.coach-bak', original, 'utf8')
+
+  const recovered = await recoverGameCfgBackup(dir)
+  assert.equal(recovered, true)
+  assert.equal(existsSync(cfgFile + '.coach-bak'), false)
+  assert.equal(await readFile(cfgFile, 'utf8'), original)
+})
+
+test('openReplayForMatch rejects older patch replays before launching League', async () => {
+  let launched = false
+  await assert.rejects(openReplayForMatch({
+    matchId: 'NA1_100',
+    duration: 1800,
+    patch: '16.2',
+    player: { champion: 'Riven' },
+    deps: {
+      replayStatus: async () => ({ ready: false, reason: 'closed' }),
+      readInstalledPatch: () => '16.24',
+      connectClient: async () => ({ launchReplay: async () => { launched = true } })
+    }
+  }), /Patch 16\.2.*Patch 16\.24/)
+  assert.equal(launched, false)
+})
+
+test('autoRecordHighlights launches in background windowed mode, tucks window, records, closes and restores config', async () => {
+  const stages = []
+  let polls = 0
+  let launchedId = null
+  let focused = null
+  let recordedArgs = null
+  let tucked = 0
+  let closed = false
+  let restored = false
+
+  const out = await autoRecordHighlights({
+    matchId: 'NA1_5700557265',
+    duration: 2111,
+    patch: '16.24',
+    player: { champion: 'Riven', team: 100 },
+    clips: [{ start: 110, end: 132 }],
+    folder: path.resolve(tmpdir()),
+    onStage: s => stages.push(s),
+    deps: {
+      readInstalledPatch: () => '16.24',
+      applyBackgroundReplayCfg: async () => ({
+        applied: true,
+        restore: async () => { restored = true }
+      }),
+      tuckReplayWindow: async () => { tucked++; return true },
+      closeReplay: async () => { closed = true; return true },
+      replayStatus: async () => {
+        polls++
+        return polls === 1 ? { ready: false } : { ready: true, duration: 2111, time: 5 }
+      },
+      connectClient: async () => ({
+        launchReplay: async id => { launchedId = id }
+      }),
+      focusPlayerCamera: async p => { focused = p.champion; return true },
+      recordHighlights: async args => {
+        recordedArgs = args
+        return [{ start: 110, end: 132, file: 'clip.webm' }]
+      },
+      toMp4: async () => {}
+    }
+  })
+
+  assert.equal(launchedId, 'NA1_5700557265')
+  assert.equal(focused, 'Riven')
+  assert.equal(recordedArgs.matchId, 'NA1_5700557265')
+  assert.equal(out.length, 1)
+  assert.ok(tucked >= 1)
+  assert.equal(closed, true)
+  assert.equal(restored, true)
+  assert.ok(stages.some(s => /Opening replay/.test(s)))
+})

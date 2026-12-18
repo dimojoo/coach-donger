@@ -1,0 +1,49 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build UI & publish Windows NSIS installer to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node build.mjs
+          if ("${{ github.ref_type }}" -eq "tag") {
+            npx electron-builder --win nsis --publish always
+          } else {
+            npx electron-builder --win nsis --publish never
+          }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: League-of-Legends-Coach-Windows
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml

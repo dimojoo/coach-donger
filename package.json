@@ -1,0 +1,92 @@
+{
+  "name": "league-of-legends-coach",
+  "productName": "League of Legends Coach",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
+  "author": "dimojoo",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dimojoo/league-of-legends-coach.git"
+  },
+  "homepage": "https://github.com/dimojoo/league-of-legends-coach",
+  "type": "module",
+  "main": "electron/main.mjs",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "dev": "node build.mjs && electron .",
+    "package:portable": "node scripts/package.mjs",
+    "package": "node build.mjs && electron-builder --win nsis --publish never",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "ffmpeg-static": "^5.3.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@fontsource/cinzel": "^5.2.8",
+    "electron": "^35.1.5",
+    "electron-builder": "^26.8.1",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.94.0",
+    "rcedit": "^5.0.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "build": {
+    "appId": "com.leagueoflegends.coach",
+    "productName": "League of Legends Coach",
+    "asar": false,
+    "generateUpdatesFilesForAllChannels": true,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "dimojoo",
+        "repo": "league-of-legends-coach"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "assets/**/*",
+      "dist/**/*",
+      "electron/**/*",
+      "lib/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "League-of-Legends-Coach-Setup-${version}.${ext}",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "League of Legends Coach",
+      "uninstallDisplayName": "League of Legends Coach",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    }
+  }
+}

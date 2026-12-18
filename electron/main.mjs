@@ -1,0 +1,855 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, safeStorage, shell } from 'electron'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createReadStream, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFile, lstat, readFile, stat, writeFile } from 'node:fs/promises'
+import { Readable } from 'node:stream'
+import { defaultReplays, openStore, Library } from '../lib/library.mjs'
+import { Watcher } from '../lib/watcher.mjs'
+import { readRofl } from '../lib/rofl.mjs'
+import { normalizeMatch } from '../lib/analysis.mjs'
+import { fetchMatch, fetchTimeline, syncSeason } from '../lib/riot.mjs'
+import { Jobs } from '../lib/jobs.mjs'
+import { findCli, prepareReviewPack, providers, visionStatus } from '../lib/vision.mjs'
+import { replayStatus } from '../lib/record.mjs'
+import { ensureReplayApiEnabled, jumpToReplayMoment, readInstalledPatch, recoverGameCfgBackup } from '../lib/replay-auto.mjs'
+import { LiveRecorder } from '../lib/live-recorder.mjs'
+import { openConfig } from '../lib/config.mjs'
+import { resolveLeagueInstallDir, setConfiguredLeaguePaths } from '../lib/league-paths.mjs'
+import { AppUpdater, parseFeedSpec } from '../lib/updater.mjs'
+
+const project = fileURLToPath(new URL('..', import.meta.url))
+if (app.isPackaged) app.setName('League of Legends Coach')
+const envCandidates = app.isPackaged
+  ? [path.join(path.dirname(process.execPath), '.env'), path.join(app.getPath('userData'), '.env')]
+  : [path.join(project, '.env')]
+for (const candidate of envCandidates) {
+  if (existsSync(candidate)) {
+    process.loadEnvFile(candidate)
+    break
+  }
+}
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true }
+  },
+  {
+    scheme: 'media',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+  }
+])
+
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.webm': 'video/webm',
+  '.mp4': 'video/mp4'
+}
+
+const legacyDataDir = path.join(app.getPath('appData'), 'League Coach', 'data')
+const defaultDataDir = app.isPackaged
+  ? (existsSync(legacyDataDir) ? legacyDataDir : path.join(app.getPath('userData'), 'data'))
+  : path.join(project, '.data')
+const root = path.resolve(process.env.COACH_DATA_DIR || defaultDataDir)
+const store = openStore(root)
+const { db, save } = store
+const cfgStore = openConfig(root, db)
+setConfiguredLeaguePaths({
+  installDir: cfgStore.config.league.installDir,
+  replaysDir: cfgStore.config.league.replaysDir
+})
+const secretsFile = path.join(root, 'secrets.json')
+const secrets = existsSync(secretsFile)
+  ? (() => { try { return JSON.parse(readFileSync(secretsFile, 'utf8')) } catch { return { keys: {} } } })()
+  : { keys: {} }
+secrets.keys ??= {}
+
+function saveSecrets() {
+  writeFileSync(secretsFile + '.tmp', JSON.stringify(secrets), { mode: 0o600, flush: true })
+  renameSync(secretsFile + '.tmp', secretsFile)
+}
+
+function ensureAiSettings() {
+  db.ai ??= {}
+  if (!Object.hasOwn(providers, db.ai.provider)) db.ai.provider = 'ollama'
+  db.ai.models = typeof db.ai.models === 'object' && db.ai.models ? db.ai.models : {}
+  for (const [key, info] of Object.entries(providers)) {
+    if (typeof db.ai.models[key] !== 'string' || !db.ai.models[key].trim()) {
+      db.ai.models[key] = key === 'ollama'
+        ? (process.env.OLLAMA_MODEL?.trim() || info.defaultModel)
+        : info.defaultModel
+    }
+  }
+  if (typeof db.ai.customUrl !== 'string') db.ai.customUrl = ''
+  return db.ai
+}
+
+function envApiKey(provider) {
+  const map = {
+    gemini: process.env.GEMINI_API_KEY,
+    openai: process.env.OPENAI_API_KEY,
+    anthropic: process.env.ANTHROPIC_API_KEY,
+    custom: process.env.OPENAI_COMPATIBLE_API_KEY
+  }
+  return map[provider]?.trim() || ''
+}
+
+function maskKey(key) {
+  return key.length <= 6 ? '••••' : '••••' + key.slice(-4)
+}
+
+function setApiKey(provider, rawKey) {
+  if (!Object.hasOwn(providers, provider) || (!providers[provider].needsKey && provider !== 'custom')) return
+  const key = String(rawKey || '').trim()
+  if (!key) return
+  if (/[\r\n\x00-\x1f]/.test(key) || key.length > 512) {
+    throw new Error('Invalid API key format.')
+  }
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('Windows credential encryption is unavailable in this session.')
+  }
+  const enc = safeStorage.encryptString(key).toString('base64')
+  secrets.keys[provider] = { enc, hint: maskKey(key) }
+  saveSecrets()
+}
+
+function clearApiKey(provider) {
+  if (secrets.keys[provider]) {
+    delete secrets.keys[provider]
+    saveSecrets()
+  }
+}
+
+function readApiKey(provider) {
+  const saved = secrets.keys?.[provider]
+  if (saved?.enc && safeStorage.isEncryptionAvailable()) {
+    try {
+      return safeStorage.decryptString(Buffer.from(saved.enc, 'base64'))
+    } catch {
+      return ''
+    }
+  }
+  return envApiKey(provider)
+}
+
+function getAiRuntimeConfig(overrideProvider) {
+  const ai = ensureAiSettings()
+  const provider = Object.hasOwn(providers, overrideProvider) ? overrideProvider : ai.provider
+  const meta = providers[provider]
+  return {
+    provider,
+    model: ai.models[provider] || meta.defaultModel,
+    baseUrl: ai.customUrl,
+    apiKey: !meta.needsKey && provider !== 'custom' ? '' : readApiKey(provider)
+  }
+}
+
+function publicAiSettings() {
+  const ai = ensureAiSettings()
+  const keyHints = {}
+  const cliInstalled = {}
+  for (const [key, info] of Object.entries(providers)) {
+    if (info.cli) {
+      cliInstalled[key] = !!findCli(info.cli)
+    } else if (info.needsKey || key === 'custom') {
+      keyHints[key] = secrets.keys?.[key]?.hint || (envApiKey(key) ? 'From .env' : '')
+    }
+  }
+  return {
+    provider: ai.provider,
+    models: { ...ai.models },
+    customUrl: ai.customUrl,
+    keyHints,
+    cliInstalled,
+    catalog: providers
+  }
+}
+
+let mainWindow = null
+let pollTimer = null
+
+function notifyWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('coach:updated')
+  }
+}
+
+const library = new Library({ ...store, onScanProgress: notifyWindow })
+const watcher = new Watcher(library)
+const jobs = new Jobs({
+  ...store,
+  root,
+  mediaFor: id => library.mediaFor(id),
+  aiConfig: () => getAiRuntimeConfig()
+})
+const liveRecorder = new LiveRecorder({
+  ...store,
+  root,
+  library,
+  jobs,
+  watcher,
+  onChange: notifyWindow
+})
+const updater = new AppUpdater({
+  version: app.getVersion(),
+  isPackaged: app.isPackaged,
+  config: cfgStore.config.updates,
+  onChange: notifyWindow,
+  onBeforeInstall: async () => {
+    if (jobs.state?.status === 'running') throw new Error('Cancel your active job first.')
+    await liveRecorder.stop().catch(() => {})
+    await recoverGameCfgBackup().catch(() => {})
+  }
+})
+
+const meta = () => ({
+  watch: watcher.state,
+  job: jobs.state,
+  recorder: liveRecorder.state,
+  update: updater.state,
+  matchCount: Object.keys(db.matches).length
+})
+const overview = () => ({
+  ...library.overview(),
+  ai: publicAiSettings(),
+  config: cfgStore.config,
+  configPath: cfgStore.configPath,
+  detectedInstallDir: resolveLeagueInstallDir(),
+  ...meta()
+})
+
+function cleanError(err) {
+  if (err instanceof SyntaxError) return 'Invalid JSON.'
+  if (err?.path || err?.syscall) return 'Could not access a local file.'
+  return err?.message || 'Could not complete this action.'
+}
+
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (_event, payload) => {
+    try {
+      return { ok: true, data: await fn(payload ?? {}) }
+    } catch (err) {
+      return { ok: false, error: cleanError(err) }
+    }
+  })
+}
+
+async function importFilePaths(paths) {
+  if (!Array.isArray(paths) || !paths.length) throw new Error('Choose at least one .rofl or .json file.')
+  let lastId = null
+  let imported = 0
+  for (const rawPath of paths) {
+    if (typeof rawPath !== 'string' || !path.isAbsolute(rawPath) || /^[\\/]{2}/.test(rawPath)) {
+      throw new Error('Choose a local file.')
+    }
+    const info = await lstat(rawPath).catch(() => null)
+    if (!info?.isFile()) throw new Error('File not found.')
+    let match
+    if (/\.rofl$/i.test(rawPath)) {
+      if (info.size > 256 * 1024 * 1024) throw new Error('Replay file exceeds the 256 MiB limit.')
+      match = await readRofl(rawPath)
+      match.playedAt = info.mtimeMs > 0 && info.mtimeMs <= Date.now() ? info.mtimeMs : Date.now()
+      if (!db.matches[match.id]?.hasTimeline || (match.hasTimeline && !db.matches[match.id]?.synced)) {
+        db.matches[match.id] = { ...match, source: 'replay' }
+      }
+    } else if (/\.json$/i.test(rawPath)) {
+      if (info.size > 24 * 1024 * 1024) throw new Error('Match JSON exceeds the 24 MiB limit.')
+      const data = JSON.parse(await readFile(rawPath, 'utf8'))
+      match = normalizeMatch(data.match || data, data.timeline)
+      if (match.id === 'DEMO_2026') throw new Error('Reserved game ID.')
+      library.addRiot(match)
+    } else {
+      throw new Error('Choose .rofl or .json files.')
+    }
+    lastId = match.id
+    imported++
+  }
+  save()
+  return { id: lastId, count: imported }
+}
+
+function registerProtocols() {
+  protocol.handle('app', async req => {
+    const url = new URL(req.url)
+    if (url.hostname !== 'local') return new Response('Forbidden', { status: 403 })
+    const p = url.pathname === '/' ? '/index.html' : url.pathname
+    let rel = null
+    if (p === '/index.html') rel = 'dist/index.html'
+    else if (/^\/assets\/[A-Za-z0-9_-]+\.(jpg|png|svg)$/.test(p)) rel = p.slice(1)
+    else if (/^\/[A-Za-z0-9_-]+\.(js|css|woff2|woff)$/.test(p)) rel = 'dist' + p
+    if (!rel) return new Response('Not found', { status: 404 })
+    const file = path.join(project, rel)
+    try {
+      const data = await readFile(file)
+      return new Response(data, {
+        status: 200,
+        headers: {
+          'Content-Type': types[path.extname(file).toLowerCase()] || 'application/octet-stream',
+          'Cache-Control': 'no-store'
+        }
+      })
+    } catch {
+      return new Response('Not found', { status: 404 })
+    }
+  })
+
+  protocol.handle('media', async req => {
+    const url = new URL(req.url)
+    const parts = url.pathname.split('/').filter(Boolean)
+    if (url.hostname !== 'clip' || parts.length !== 2) {
+      return new Response('Not found', { status: 404 })
+    }
+    const id = decodeURIComponent(parts[0])
+    const key = decodeURIComponent(parts[1])
+    const media = library.mediaFor(id).find(m => m.key === key)
+    if (!media) return new Response('Clip not found', { status: 404 })
+
+    try {
+      const { size } = await stat(media.file)
+      const contentType = types[path.extname(media.file).toLowerCase()] || 'application/octet-stream'
+      const rangeHeader = req.headers.get('range')
+      if (rangeHeader) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader)
+        const start = m?.[1] ? Number(m[1]) : m?.[2] ? Math.max(size - Number(m[2]), 0) : 0
+        const end = m?.[1] && m?.[2] ? Math.min(Number(m[2]), size - 1) : size - 1
+        if (!m || start > end || start >= size) {
+          return new Response(null, {
+            status: 416,
+            headers: { 'Content-Range': `bytes */${size}` }
+          })
+        }
+        const stream = createReadStream(media.file, { start, end })
+        req.signal?.addEventListener('abort', () => stream.destroy(), { once: true })
+        return new Response(Readable.toWeb(stream), {
+          status: 206,
+          headers: {
+            'Content-Type': contentType,
+            'Accept-Ranges': 'bytes',
+            'Content-Range': `bytes ${start}-${end}/${size}`,
+            'Content-Length': String(end - start + 1),
+            'Cache-Control': 'no-store'
+          }
+        })
+      }
+      const stream = createReadStream(media.file)
+      req.signal?.addEventListener('abort', () => stream.destroy(), { once: true })
+      return new Response(Readable.toWeb(stream), {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(size),
+          'Cache-Control': 'no-store'
+        }
+      })
+    } catch {
+      return new Response('Clip unavailable', { status: 404 })
+    }
+  })
+}
+
+function roflFor(id) {
+  if (typeof id !== 'string' || !/^[A-Z0-9]+_\d+$/.test(id)) return null
+  for (const [file, info] of Object.entries(db.files || {})) {
+    if (info?.id === id && existsSync(file)) return file
+  }
+  const dir = db.directory || defaultReplays
+  const fallback = path.join(dir, id.replace('_', '-') + '.rofl')
+  return existsSync(fallback) ? fallback : null
+}
+
+function gameDetailWithReplay(id, player) {
+  const detail = library.detail(id, Number(player) || undefined)
+  if (detail.demo) {
+    return { ...detail, replay: { hasRofl: false, fileName: null, installedPatch: '', compatible: false, canOpen: false } }
+  }
+  const roflPath = roflFor(id)
+  const installedPatch = readInstalledPatch()
+  const compatible = !installedPatch || !detail.patch || installedPatch === detail.patch
+  const canOpen = compatible && (!!roflPath || detail.source === 'client')
+  return {
+    ...detail,
+    replay: {
+      hasRofl: !!roflPath,
+      fileName: roflPath ? path.basename(roflPath) : null,
+      installedPatch,
+      compatible,
+      canOpen
+    }
+  }
+}
+
+function registerIpc() {
+  handle('coach:library', () => overview())
+  handle('coach:status', () => meta())
+  handle('coach:tools', async data => ({
+    vision: await visionStatus(undefined, data?.ai ? {
+      provider: data.ai.provider,
+      model: data.ai.model,
+      baseUrl: data.ai.customUrl,
+      apiKey: data.ai.apiKey?.trim() || (data.ai.cleared ? '' : readApiKey(data.ai.provider))
+    } : getAiRuntimeConfig()),
+    capture: await replayStatus()
+  }))
+  handle('coach:game', ({ id, player }) => gameDetailWithReplay(id, player))
+
+  handle('coach:pickImportFiles', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Import League matches',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'League Replays & Matches', extensions: ['rofl', 'json'] },
+        { name: 'All Files', extensions: ['*'] }
+      ]
+    })
+    if (result.canceled || !result.filePaths.length) return { canceled: true }
+    return { canceled: false, ...(await importFilePaths(result.filePaths)) }
+  })
+
+  handle('coach:pickReplayFolder', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select League Replays Folder',
+      properties: ['openDirectory']
+    })
+    if (result.canceled || !result.filePaths.length) return { canceled: true }
+    const folder = path.resolve(result.filePaths[0])
+    if (!cfgStore.config.league.extraReplayDirs.includes(folder)) {
+      cfgStore.config.league.extraReplayDirs = [...cfgStore.config.league.extraReplayDirs, folder]
+      cfgStore.syncToDb()
+      cfgStore.save()
+      save()
+    }
+    await watcher.poll()
+    notifyWindow()
+    return { canceled: false, folder, count: Object.keys(db.matches).length }
+  })
+
+  handle('coach:pickLeagueDir', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select League of Legends Install Folder',
+      properties: ['openDirectory']
+    })
+    if (result.canceled || !result.filePaths.length) return { canceled: true }
+    const folder = path.resolve(result.filePaths[0])
+    cfgStore.config.league.installDir = folder
+    setConfiguredLeaguePaths({ installDir: folder })
+    cfgStore.syncToDb()
+    cfgStore.save()
+    save()
+    await watcher.poll()
+    notifyWindow()
+    return { canceled: false, folder }
+  })
+
+  handle('coach:openConfig', () => {
+    cfgStore.save()
+    shell.showItemInFolder(cfgStore.configPath)
+    return { path: cfgStore.configPath }
+  })
+
+  handle('coach:importPaths', ({ paths }) => importFilePaths(paths))
+
+  handle('coach:pickVideoFile', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose game recording',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Video Recordings', extensions: ['mp4', 'webm'] }
+      ]
+    })
+    if (result.canceled || !result.filePaths.length) return { canceled: true }
+    const filePath = result.filePaths[0]
+    const info = await stat(filePath)
+    return { canceled: false, filePath, name: path.basename(filePath), size: info.size }
+  })
+
+  handle('coach:job', async ({ kind, id, player, filePath, offset, key, momentId }) => {
+    const playerId = Number(player)
+    const analysis = library.detail(id, playerId)
+    if (analysis.demo) throw new Error('Select a real match first.')
+    if (!['cut', 'capture', 'autoCapture', 'vision'].includes(kind)) throw new Error('Unknown job.')
+    const state = jobs.start({
+      id,
+      kind,
+      analysis,
+      duration: analysis.duration,
+      patch: analysis.patch,
+      roflPath: roflFor(id),
+      momentId: momentId ?? undefined,
+      filePath: kind === 'cut' ? filePath : undefined,
+      mediaKey: key || undefined,
+      offset: Number(offset || 0)
+    })
+    if (kind === 'autoCapture') {
+      jobs.done.finally(() => {
+        notifyWindow()
+      })
+    }
+    return state
+  })
+
+  handle('coach:jumpReplay', async ({ id, player, time }) => {
+    const analysis = library.detail(id, Number(player) || undefined)
+    if (analysis.demo) throw new Error('Select a real match first.')
+    return jumpToReplayMoment({
+      matchId: id,
+      duration: analysis.duration,
+      patch: analysis.patch,
+      player: analysis.player,
+      roflPath: roflFor(id),
+      time: Number(time || 0)
+    })
+  })
+
+  handle('coach:cancel', () => {
+    jobs.cancel()
+    return meta()
+  })
+
+  handle('coach:check', async () => {
+    await watcher.poll()
+    return overview()
+  })
+
+  handle('coach:settings', async data => {
+    if (typeof data.auto === 'boolean') cfgStore.config.league.autoDownloadReplays = data.auto
+    if (typeof data.autoRecord === 'boolean') {
+      cfgStore.config.recording.autoRecordLive = data.autoRecord
+      liveRecorder.setEnabled(data.autoRecord)
+    }
+    if (typeof data.deleteRawRecording === 'boolean') {
+      cfgStore.config.recording.deleteRawAfterSlicing = data.deleteRawRecording
+    }
+    if (typeof data.tuckReplayOffscreen === 'boolean') {
+      cfgStore.config.recording.tuckReplayOffscreen = data.tuckReplayOffscreen
+    }
+    if (typeof data.installDir === 'string') {
+      cfgStore.config.league.installDir = data.installDir.trim().slice(0, 512)
+      setConfiguredLeaguePaths({ installDir: cfgStore.config.league.installDir })
+    }
+    if (typeof data.replaysDir === 'string') {
+      cfgStore.config.league.replaysDir = data.replaysDir.trim().slice(0, 512)
+      setConfiguredLeaguePaths({ replaysDir: cfgStore.config.league.replaysDir })
+    }
+    if ([3, 5, 10].includes(data.keep)) cfgStore.config.league.replayLimit = data.keep
+    if (data.updates && typeof data.updates === 'object') {
+      const nextFeed = typeof data.updates.feedUrl === 'string'
+        ? data.updates.feedUrl.trim().slice(0, 512)
+        : cfgStore.config.updates.feedUrl
+      if (nextFeed) parseFeedSpec(nextFeed) // validates before saving
+      if (typeof data.updates.autoCheck === 'boolean') cfgStore.config.updates.autoCheck = data.updates.autoCheck
+      if (typeof data.updates.autoDownload === 'boolean') cfgStore.config.updates.autoDownload = data.updates.autoDownload
+      cfgStore.config.updates.feedUrl = nextFeed
+      updater.configure(cfgStore.config.updates)
+    }
+    if (data.ai && typeof data.ai === 'object') {
+      const { provider, models, customUrl, apiKeys, clearKeys } = data.ai
+      if (Object.hasOwn(providers, provider)) cfgStore.config.ai.provider = provider
+      if (models && typeof models === 'object') {
+        for (const [k, info] of Object.entries(providers)) {
+          if (typeof models[k] === 'string') {
+            cfgStore.config.ai.models[k] = models[k].trim().slice(0, 128) || info.defaultModel
+          }
+        }
+      }
+      if (typeof customUrl === 'string') cfgStore.config.ai.customUrl = customUrl.trim().slice(0, 512)
+      if (Array.isArray(clearKeys)) {
+        for (const k of clearKeys) clearApiKey(k)
+      }
+      if (apiKeys && typeof apiKeys === 'object') {
+        for (const [k, v] of Object.entries(apiKeys)) {
+          if (typeof v === 'string' && v.trim()) setApiKey(k, v)
+        }
+      }
+    }
+    cfgStore.syncToDb()
+    cfgStore.save()
+    save()
+    await watcher.poll()
+    return overview()
+  })
+
+  handle('coach:review', data => {
+    const playerId = Number(data.player)
+    const player = db.matches[data.id]?.participants?.find(p => p.id === playerId)
+    if (!player) throw new Error('Select a player in this game.')
+    const reviews = db.reviews[data.id] ??= {}
+    const review = reviews[playerId] ??= {}
+    if (typeof data.done === 'boolean') review.done = data.done
+    if (typeof data.notes === 'string') review.notes = data.notes.slice(0, 5000)
+    if (data.focus) db.owner[data.id] = playerId
+    save()
+    return review
+  })
+
+  handle('coach:timeline', async ({ id, player }) => {
+    const game = db.matches[id]
+    if (!game || !game.participants) throw new Error('Select a saved game.')
+    const match = normalizeMatch(await fetchMatch(id), await fetchTimeline(id))
+    const who = library.detail(id, Number(player) || undefined).player
+    const matchPlayer = match.participants.find(p => p.champion === who.champion && p.team === who.team)
+    library.addRiot(match, matchPlayer?.puuid)
+    save()
+    return library.detail(id)
+  })
+
+  handle('coach:sync', async data => {
+    const { matches, puuid, nextStart, skipped } = await syncSeason({
+      riotId: data.riotId,
+      platform: data.platform,
+      from: data.from,
+      queue: data.queue,
+      start: Number(data.start || 0),
+      count: 10,
+      knownIds: Object.values(db.matches).filter(m => m.synced).map(m => m.id)
+    })
+    const normalized = matches.map(m => normalizeMatch(m))
+    for (const match of normalized) library.addRiot(match, puuid)
+    db.riotName = data.riotId
+    save()
+    return { count: matches.length, nextStart, skipped }
+  })
+
+  handle('coach:saveClip', async ({ id, key }) => {
+    const media = library.mediaFor(id).find(m => m.key === key)
+    if (!media) throw new Error('Clip not found.')
+    const ext = path.extname(media.file) || '.mp4'
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save highlight clip',
+      defaultPath: path.basename(media.file),
+      filters: [{ name: 'Video', extensions: [ext.slice(1)] }]
+    })
+    if (result.canceled || !result.filePath) return { canceled: true }
+    await copyFile(media.file, result.filePath)
+    return { canceled: false, filePath: result.filePath }
+  })
+
+  handle('coach:showClip', ({ id, key }) => {
+    const media = library.mediaFor(id).find(m => m.key === key)
+    if (!media) throw new Error('Clip not found.')
+    shell.showItemInFolder(media.file)
+    return { shown: true }
+  })
+
+  handle('coach:exportHighlights', async ({ id, content }) => {
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Export highlight timestamps',
+      defaultPath: `${id}-highlights.json`,
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    })
+    if (result.canceled || !result.filePath) return { canceled: true }
+    await writeFile(result.filePath, String(content || ''), 'utf8')
+    return { canceled: false, filePath: result.filePath }
+  })
+
+  handle('coach:prepareWebPack', async ({ id, player, key }) => {
+    if (typeof id !== 'string' || !/^[A-Z0-9]+_\d+$/.test(id)) throw new Error('Select a saved match.')
+    const analysis = library.detail(id, Number(player) || undefined)
+    if (analysis.demo) throw new Error('Select a real match first.')
+    const mediaList = library.mediaFor(id)
+    const cutFiles = new Set(db.cuts[id]?.map(c => c.file))
+    const chosen = key
+      ? mediaList.filter(c => c.key === key).slice(0, 1)
+      : mediaList.filter(c => cutFiles.has(c.file))
+    if (!chosen.length) throw new Error('Select a highlight or generate clips first.')
+    const sources = chosen.map(({ file, start, end }) => ({ file, start, end }))
+    const pack = await prepareReviewPack({
+      sources,
+      player: analysis.player,
+      moments: analysis.moments,
+      folder: path.join(root, 'web-packs'),
+      matchId: id
+    })
+    const img = nativeImage.createFromPath(pack.sheetPath)
+    if (!img.isEmpty()) clipboard.writeImage(img)
+    return { frames: pack.frames, prompt: pack.prompt }
+  })
+
+  handle('coach:copyWebPack', ({ id, what, prompt }) => {
+    if (what === 'prompt') {
+      clipboard.writeText(String(prompt || ''))
+      return { copied: 'prompt' }
+    }
+    if (typeof id !== 'string' || !/^[A-Z0-9]+_\d+$/.test(id)) throw new Error('Select a saved match.')
+    const sheetPath = path.join(root, 'web-packs', `${id}-review-sheet.jpg`)
+    if (!existsSync(sheetPath)) throw new Error('Generate the web chat pack first.')
+    if (what === 'show') {
+      shell.showItemInFolder(sheetPath)
+      return { shown: true }
+    }
+    const img = nativeImage.createFromPath(sheetPath)
+    if (img.isEmpty()) throw new Error('Could not read the contact sheet image.')
+    clipboard.writeImage(img)
+    return { copied: 'image' }
+  })
+
+  handle('coach:updateCheck', () => updater.checkForUpdates({ manual: true }))
+  handle('coach:updateDownload', () => updater.downloadUpdate())
+  handle('coach:updateInstall', () => updater.installUpdate())
+
+  handle('coach:quit', () => {
+    if (jobs.state?.status === 'running') throw new Error('Cancel your active job first.')
+    app.quit()
+    return { quitting: true }
+  })
+
+  handle('coach:window', ({ action }) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { maximized: false, focused: false }
+    if (action === 'minimize') mainWindow.minimize()
+    else if (action === 'toggleMaximize') {
+      if (mainWindow.isMaximized()) mainWindow.unmaximize()
+      else mainWindow.maximize()
+    } else if (action === 'close') {
+      if (jobs.state?.status === 'running') throw new Error('Cancel your active job first.')
+      mainWindow.close()
+    }
+    return { maximized: mainWindow.isMaximized(), focused: mainWindow.isFocused() }
+  })
+}
+
+function createWindow() {
+  const smoke = process.env.COACH_SMOKE_TEST === '1'
+  const iconPath = path.join(project, 'assets', 'icon.png')
+  const winCfg = cfgStore.config.window
+  mainWindow = new BrowserWindow({
+    width: winCfg.width || 1320,
+    height: winCfg.height || 880,
+    minWidth: 960,
+    minHeight: 680,
+    show: !smoke,
+    frame: false,
+    thickFrame: true,
+    title: 'League of Legends Coach',
+    icon: existsSync(iconPath) ? iconPath : undefined,
+    backgroundColor: '#010a13',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(project, 'electron', 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+  if (!smoke && winCfg.maximized) mainWindow.maximize()
+
+  let saveWinTimer = null
+  const persistWindowBounds = () => {
+    if (smoke || !mainWindow || mainWindow.isDestroyed()) return
+    cfgStore.config.window.maximized = mainWindow.isMaximized()
+    if (!mainWindow.isMaximized()) {
+      const [w, h] = mainWindow.getSize()
+      if (w >= 960 && h >= 680) {
+        cfgStore.config.window.width = w
+        cfgStore.config.window.height = h
+      }
+    }
+    clearTimeout(saveWinTimer)
+    saveWinTimer = setTimeout(() => { try { cfgStore.save() } catch {} }, 400)
+  }
+
+  const sendWindowState = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('coach:window-state', {
+        maximized: mainWindow.isMaximized(),
+        focused: mainWindow.isFocused()
+      })
+    }
+  }
+  mainWindow.on('maximize', () => { sendWindowState(); persistWindowBounds() })
+  mainWindow.on('unmaximize', () => { sendWindowState(); persistWindowBounds() })
+  mainWindow.on('resize', persistWindowBounds)
+  mainWindow.on('focus', sendWindowState)
+  mainWindow.on('blur', sendWindowState)
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\/developer\.riotgames\.com\//.test(url)) {
+      shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('app://local/')) event.preventDefault()
+  })
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  if (smoke) {
+    const errors = []
+    mainWindow.webContents.on('console-message', (_e, level, message) => {
+      if (level >= 3) errors.push(message)
+    })
+    mainWindow.webContents.once('did-finish-load', async () => {
+      try {
+        await new Promise(r => setTimeout(r, 600))
+        const result = await mainWindow.webContents.executeJavaScript(`(async () => {
+          const lib = await window.leagueCoach.invoke('coach:library')
+          return {
+            title: document.title,
+            defaultProvider: lib?.data?.ai?.provider,
+            libOk: lib?.ok
+          }
+        })()`)
+        console.log('SMOKE_RESULT:' + JSON.stringify({ ...result, errors }))
+        app.exit(errors.length || !result.libOk ? 1 : 0)
+      } catch (err) {
+        console.error('SMOKE_ERROR:', err)
+        app.exit(1)
+      }
+    })
+  }
+
+  mainWindow.loadURL('app://local/index.html')
+}
+
+const singleLock = app.requestSingleInstanceLock()
+if (!singleLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  })
+
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null)
+    registerProtocols()
+    registerIpc()
+    createWindow()
+    await recoverGameCfgBackup().catch(() => {})
+    ensureReplayApiEnabled().catch(() => {})
+    if (process.env.COACH_SMOKE_TEST !== '1') {
+      liveRecorder.start()
+      updater.scheduleAutoCheck()
+    }
+    const pollAndNotify = async () => {
+      await watcher.poll()
+      await liveRecorder.processPending().catch(() => {})
+      notifyWindow()
+    }
+    await pollAndNotify()
+    pollTimer = setInterval(pollAndNotify, 30_000)
+    pollTimer.unref()
+  })
+
+  app.on('before-quit', () => {
+    if (pollTimer) clearInterval(pollTimer)
+    updater.stop()
+    liveRecorder.stop().catch(() => {})
+  })
+
+  app.on('window-all-closed', () => {
+    app.quit()
+  })
+}

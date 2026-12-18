@@ -1,0 +1,239 @@
+import React,{useEffect,useRef,useState} from 'react'
+import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Copy,Download,ExternalLink,Film,Flag,Focus,FolderOpen,Image,Lightbulb,Play,Plus,RefreshCw,Save,Settings2,Skull,Sparkles,Swords,Target,Upload,Users,Video} from 'lucide-react'
+import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,avatarStyle} from './common'
+
+const kinds={opening:['Opening',Flag],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
+function AddVideo({game,tools,close,start,checkTools,report}){
+  const [file,choose]=useState(null)
+  const [offset,shift]=useState(0)
+  const pick=async()=>{
+    try{
+      const res=await desktop.pickVideoFile()
+      if(!res.canceled) choose({filePath:res.filePath,name:res.name})
+    }catch(e){report(e.message)}
+  }
+  const drop=e=>{
+    e.preventDefault()
+    const dropped=e.dataTransfer.files[0]
+    if(!dropped) return
+    const filePath=desktop.pathForFile(dropped)
+    if(!filePath) return report('Could not read the dropped video path.')
+    if(!/\.(mp4|webm)$/i.test(dropped.name)) return report('Choose an MP4 or WebM recording.')
+    choose({filePath,name:dropped.name})
+  }
+  return <Modal title="Add video" close={close}>
+    <p>League of Legends Coach will cut {game.clips.length} clips totaling {clock(game.reviewSeconds)} directly from your recording on disk. Overlapping moments share a clip.</p>
+    <button type="button" className="drop" onClick={pick} onDragOver={e=>e.preventDefault()} onDrop={drop}>
+      <Upload size={26}/><b>{file?.name || 'Choose a game recording'}</b><small>MP4 or WebM · reads directly from disk</small>
+    </button>
+    <label>Game start in recording (seconds)<input type="number" value={offset} step="any" onChange={e=>shift(e.target.value)}/></label>
+    <small>Use 30 if the game begins 30 seconds into the video. Use −30 if recording began 30 seconds late.</small>
+    <button className="primary wide" disabled={!file} onClick={()=>start('cut',{filePath:file.filePath,offset:Number(offset)})}>Cut highlights</button>
+    <div className="between"><h3>Capture from League</h3><button className="icon" onClick={checkTools} aria-label="Check capture status"><RefreshCw size={16}/></button></div>
+    <p>{tools?.capture.ready?'Confirm the open replay is '+game.id+' and lock the camera on '+names(game.player.champion)+'. Recording runs at normal speed.':tools?.capture.reason || 'Checking replay…'}</p>
+    <button className="secondary wide" disabled={!tools?.capture.ready} onClick={()=>start('capture')}><Video size={17}/> Record open replay</button>
+  </Modal>
+}
+
+export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,checkTools}){
+  const [game,setGame]=useState(null)
+  const [error,setError]=useState('')
+  const [filter,chooseFilter]=useState(kind||'all')
+  const [selected,select]=useState(null)
+  const [video,play]=useState('')
+  const [notes,setNotes]=useState('')
+  const [add,showAdd]=useState(false)
+  const [busy,setBusy]=useState(false)
+  const [webPack,setWebPack]=useState(null)
+  const videoRef=useRef()
+  const mediaBox=useRef()
+  const row=data.games.find(g=>g.id===id)
+  const query='id='+encodeURIComponent(id)
+  const focus=query+'&player='+game?.player.id
+  const next=data.games.slice(0,data.settings.keep).find(g=>g.confirmed&&!g.reviewed&&g.id!==id)
+  const locked=data.job?.status==='running'||busy
+  async function load(player,reset=true) {
+    const g=await api('game?'+query+(player?'&player='+player:''))
+    setGame(g)
+    const targetId=reset?(g.moments.find(m=>m.kind===kind)?.id || g.moments[0].id):selected
+    if(reset){
+      select(targetId)
+      setNotes(g.review.notes || '')
+    }
+    const targetMoment=g.moments.find(m=>m.id===targetId)||g.moments[0]
+    const matchingClip=targetMoment&&g.media.find(c=>c.start!=null&&c.start<=targetMoment.time&&targetMoment.time<c.end)
+    if(matchingClip) play(matchingClip.key)
+    else if(reset||!g.media.some(m=>m.key===video)) play(g.media[0]?.key||'')
+  }
+  useEffect(()=>{load().catch(e=>setError(e.message))},[id,kind])
+  useEffect(()=>{if(game)load(game.player.id,false).catch(e=>report(e.message))},[revision])
+  if(error)return <div className="empty"><p>{error}</p><button className="secondary" onClick={()=>go('reviews')}>Back to matches</button></div>
+  if(!game)return <div className="empty"><Spinner/> Preparing highlights…</div>
+  const {player:p,stats,moments,review,media,demo,replay}=game
+  const clip=media.find(m=>m.key===video)
+  const active=moments.find(m=>m.id===selected)||moments[0]
+  const activeSeconds=Math.max(1,Math.round(active.end-active.start))
+  const videoFor=m=>media.find(c=>c.start!=null&&c.start<=m.time&&m.time<c.end)
+  const activeHasVod=!!videoFor(active)
+  const converting=data.job?.status==='running'&&data.job?.kind==='autoCapture'&&data.job?.id===id
+  const selectMoment=m=>{
+    select(m.id)
+    const found=videoFor(m)
+    if(found){
+      play(found.key)
+      if(video===found.key&&videoRef.current)videoRef.current.currentTime=Math.max(0,m.start-found.start)
+      mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
+    }
+  }
+  const edit=async (obj,player=p.id)=>{
+    try{
+      const updated=await api('review?'+query+'&player='+player,obj)
+      if(player===p.id)setGame(g=>({...g,review:updated}))
+      else await load(player)
+      await reload()
+      if('notes' in obj) report('Notes saved on this computer.')
+      else if(obj.focus)report('Player selected for this match.')
+    }catch(e){report(e.message)}
+  }
+  const start=async(kind,payload={})=>{
+    showAdd(false);setBusy(true)
+    try{
+      const job=await api('job?kind='+kind+'&'+focus,payload)
+      report(job.message)
+      await reload()
+      if(job.status==='done') await load(p.id,false)
+    }catch(e){report(e.message)}
+    finally{setBusy(false)}
+  }
+  const addTimeline=async()=>{
+    setBusy(true)
+    try{await api('timeline?'+focus,{});await reload();await load()}catch(e){report(e.message)}finally{setBusy(false)}
+  }
+  const filters=[['all','All moments'],...Object.entries(kinds).map(([k,[title]])=>[k,title+' · '+moments.filter(m=>m.kind===k).length])]
+  return <>
+    <div className="pageTitle between">
+      <button className="link muted" onClick={()=>go('reviews')}><ArrowLeft size={17}/>Match reviews</button>
+      {!demo&&<div className="actions row">
+        {replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Video size={17}/>Convert replay to MP4 ({clock(game.reviewSeconds)})</button>}
+        <button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Link MP4</button>
+        <button className={review.done?'secondary':'primary'} onClick={()=>edit({done:!review.done,notes})}><Check size={17}/>{review.done?'Reviewed':'Mark reviewed'}</button></div>}
+    </div>
+    {demo&&<div className="notice">Sample match · Fictional events for exploring the review.</div>}
+    <div className="panel matchTop">
+      <Avatar id={p.champion} size={62}/>
+      <div><h1>{names(p.champion)} <b className={p.win?'green':'red'}>{p.win==null?'':p.win?'Victory':'Defeat'}</b></h1>
+      <small>{roleName[p.role] || 'League'} · {date(game.playedAt)} · {clock(game.duration)} · Patch {game.patch} {game.queue!=='Unknown'&&' · '+game.queue}</small></div>
+      <div className="matchStats"><span><Score p={p}/><small>K / D / A</small></span><span>{fmt(stats.csPerMin)}<small>CS / min</small></span>
+        <span>{fmt(stats.kp,'%')}<small>Kill part.</small></span><span>{fmt(p.vision)}<small>Vision</small></span></div>
+    </div>
+    <div className="between subline"><span>{id} · {game.hasTimeline?(game.source==='replay'?'Replay timeline':'Event timeline'):'Stats only'}</span>
+      <div className="row"><Select label="Player" options={game.participants.map(p=>[p.id,names(p.champion)+' · '+p.name])} value={p.id} change={v=>demo?load(Number(v)):edit({focus:true},Number(v))}/>
+      {!demo&&!row?.confirmed&&<button className="link" onClick={()=>edit({focus:true})}>Confirm player</button>}</div></div>
+    <div className="reviewLayout">
+      <div>
+        <section className="panel videoPanel" ref={mediaBox}>
+          {clip?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls preload="auto" playsInline ref={videoRef}
+            onLoadedMetadata={e=>{if(clip.start!=null&&clip.start<=active.time&&active.time<clip.end)e.target.currentTime=Math.max(0,active.start-clip.start)}}
+            onError={()=>report('Cannot play this clip here. Use Show in folder to open the file locally.')}/>:
+            converting?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
+              <h2>Converting replay to MP4</h2>
+              <p>{data.job.message}</p>
+              <progress value={data.job.progress} max={1}/>
+              <p><small>League renders in a small off-screen background window, then closes and restores your display settings automatically.</small></p>
+            </div></div>:
+            <div className="placeholder" style={avatarStyle(p.champion)}><div><Clapperboard size={28}/>
+              <h2>{demo?'Sample timeline':replay?.canOpen?'Convert this replay to MP4':replay?.hasRofl&&!replay?.compatible?`Patch ${game.patch} replay expired`:'No replay file on disk'}</h2>
+              <p>{demo?'Choose a moment to see a coaching prompt.':
+                replay?.canOpen?`Past match (${replay.fileName || id+'.rofl'}, Patch ${game.patch}). New matches auto-record to MP4 while you play — for this past match, convert the replay to play it right here.`:
+                replay?.hasRofl&&!replay?.compatible?`League is on Patch ${replay.installedPatch}, so Riot's engine can no longer render this older Patch ${game.patch} replay. New matches captured with Auto-record never expire on patch day.`:
+                'No local .rofl replay file was found for this past match. New matches auto-record to MP4 while you play, or you can link an existing MP4 recording below.'}</p>
+              {!demo&&replay?.canOpen&&<>
+                <div className="vodActions">
+                  <button className="primary" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={16}/>Convert {active.title} ({clock(activeSeconds)})</button>
+                  <button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Convert all {game.clips.length} clips ({clock(game.reviewSeconds)})</button>
+                </div>
+                <div className="vodSub">
+                  <button className="link muted" disabled={locked} onClick={()=>showAdd(true)}><Upload size={14}/>Have an OBS/MP4 file instead?</button>
+                </div>
+              </>}
+              {!demo&&!replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Link MP4 / WebM recording</button>}
+            </div></div>}
+          {clip&&<div className="between mediaTools"><Select label="Video" icon={Film} options={media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':clock(m.start)+' – '+clock(m.end)])} value={video} change={play}/>
+            <div className="row">
+              <button className="link" onClick={()=>desktop.showClip(id,clip.key).catch(e=>report(e.message))}><FolderOpen size={15}/>Show in folder</button>
+              <button className="link" onClick={()=>desktop.saveClip(id,clip.key).then(r=>{if(!r.canceled)report('Clip saved.')}).catch(e=>report(e.message))}><Download size={15}/>Save copy</button></div></div>}
+          <div className="momentInfo">
+            <div className="between"><h2>{active.title}</h2><b>{clock(active.start)} – {clock(active.end)}</b></div>
+            <p>{active.detail}</p>
+            {clip&&!activeHasVod&&<div className="between">
+              <small>{converting?data.job.message:'This moment hasn’t been converted to video yet.'}</small>
+              {replay?.canOpen&&!converting&&<button className="link" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={14}/>Convert {active.title} to MP4 ({clock(activeSeconds)})</button>}
+            </div>}
+          </div>
+        </section>
+        <section className="panel coach"><div className="between"><h2><Lightbulb size={19}/>Review prompts</h2><small>From match data</small></div>
+          {game.tips.map(t=><div className="tip" key={t.title}><h3>{t.title}</h3><p>{t.body}</p>
+            {t.time!=null&&<button className="link" onClick={()=>{chooseFilter('all');selectMoment(moments.find(m=>m.time===t.time)||moments[0]);mediaBox.current?.scrollIntoView({behavior:'smooth'})}}>Go to {clock(t.time)} <ArrowRight size={14}/></button>}</div>)}
+        </section>
+        {!demo&&<section className="panel coach">
+          <div className="between"><h2><Sparkles size={19}/>AI review</h2>
+            <div className="row">
+              <button className="link" onClick={()=>modal('settings')} title="Configure AI provider, subscription CLI or API key"><Settings2 size={15}/>{tools?.vision?`${data.ai?.catalog?.[tools.vision.provider]?.short || 'Ollama'} · ${tools.vision.model}`:'Provider & login'}</button>
+              <button className="icon" onClick={checkTools} title="Refresh AI status"><RefreshCw size={16}/></button>
+            </div>
+          </div>
+          {review.ai&&<div className="tip"><small>{review.ai.model} · {review.ai.frames} frames</small><p className="notes">{review.ai.text}</p></div>}
+          <p>Sample up to 12 frames from {clip?.start!=null?'the generated clips':'the selected highlight'}. Run in-app via Ollama, a signed-in subscription CLI, or an API key—or copy a contact sheet to paste into any web chat subscription.</p>
+          {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
+          <div className="row actions">
+            <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>Review {clip?.start!=null?'clips':'highlight'}</button>
+            <button className="secondary" disabled={locked||!clip} onClick={async()=>{
+              setBusy(true)
+              try{
+                const pack=await desktop.prepareWebPack(id,p.id,clip.start==null?video:undefined)
+                setWebPack(pack)
+                report(`Copied ${pack.frames}-frame contact sheet to clipboard! Paste into your web chat, then click Copy prompt.`)
+              }catch(e){report(e.message)}
+              finally{setBusy(false)}
+            }}><ClipboardCopy size={16}/>Copy for Web Chat</button>
+          </div>
+          {webPack&&<div className="tip">
+            <small>Web subscription pack ready ({webPack.frames} frames) — paste into ChatGPT, Claude, or Gemini web:</small>
+            <div className="row actions">
+              <button className="link" onClick={()=>desktop.copyWebPack(id,'image').then(()=>report('Contact sheet image copied to clipboard.')).catch(e=>report(e.message))}><Image size={15}/>1. Copy image</button>
+              <button className="link" onClick={()=>desktop.copyWebPack(id,'prompt',webPack.prompt).then(()=>report('Coaching prompt copied to clipboard.')).catch(e=>report(e.message))}><Copy size={15}/>2. Copy prompt</button>
+              <button className="link muted" onClick={()=>desktop.copyWebPack(id,'show').catch(e=>report(e.message))}><FolderOpen size={15}/>Show file</button>
+            </div>
+          </div>}
+        </section>}
+      </div>
+      <aside>
+        <section className="panel timeline">
+          <div className="panelHead between"><h2>Highlights</h2><Select label="Highlight type" value={filter} change={chooseFilter} options={filters}/></div>
+          <div className="timeStats"><Clock3 size={15}/> {clock(game.reviewSeconds)} to review · {Math.round(100*(1-game.reviewSeconds/game.duration))}% shorter</div>
+          <div className="eventList">
+            {moments.filter(m=>filter==='all'||m.kind===filter).map(m=>{
+              const Icon=kinds[m.kind][1]
+              return <button key={m.id} className={'event '+m.kind+(active.id===m.id?' picked':'')} onClick={()=>selectMoment(m)}>
+                <Icon size={16}/><b>{clock(m.time)}</b><span>{m.title}</span>{videoFor(m)&&<Film size={14}/>}
+              </button>
+            })}
+          </div>
+          <p className="hint">{game.hasTimeline?'Teamfights are estimated from nearby kills and shared participants.':'Only the opening is available without a verified timeline.'}
+            {!demo&&data.hasKey&&<button className="link" disabled={locked} onClick={addTimeline}>Fetch Riot timeline</button>}</p>
+          <button className="link more" onClick={()=>{
+            desktop.exportHighlights(id,JSON.stringify({id,champion:p.champion,clips:game.clips,moments},null,2))
+              .then(r=>{if(!r.canceled)report('Highlight timestamps exported.')})
+              .catch(e=>report(e.message))
+          }}><Download size={14}/>Export clip times</button>
+        </section>
+        {!demo&&<section className="panel coach"><h2>My notes</h2>
+          <textarea rows="4" maxLength={5000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="What will you practice next game?"/>
+          <div className="between"><button className="secondary" onClick={()=>edit({notes})}><Save size={15}/>Save notes</button>
+          {next&&<button className="link" onClick={()=>open(next)}>Next game<ArrowRight size={15}/></button>}</div>
+        </section>}
+      </aside>
+    </div>
+    {add&&<AddVideo game={game} tools={tools} close={()=>showAdd(false)} start={start} checkTools={checkTools} report={report}/>}
+  </>
+}

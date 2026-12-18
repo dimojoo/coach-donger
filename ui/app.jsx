@@ -1,0 +1,355 @@
+import React,{useState,useEffect,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {LayoutGrid, Clapperboard, ChartNoAxesCombined, Settings2, Settings, Radio, Upload, RefreshCw, Check, AlertCircle, X, LibraryBig, ChevronRight, HardDrive, Wifi, WifiOff, CloudDownload, Power, FileUp, Download, FolderOpen, Sparkles, CircleHelp, KeyRound, Trash2} from 'lucide-react'
+import {api,desktop,Avatar,Modal,Spinner,Select} from './common'
+import {Overview} from './overview'
+import {Review} from './review'
+import './app.css'
+
+function Header({data,page,go,modal,winState,winAct}) {
+  const on=data?.settings.auto
+  const linked=data?.watch.connected
+  const rec=data?.recorder
+  const upd=data?.update
+  const accountParts=(data?.account||'').split('#')
+  const displayName=accountParts[0] || 'Local Summoner'
+  const tagLine=accountParts[1] ? '#'+accountParts[1] : 'LOCAL'
+  return <header className="clientHeader" onDoubleClick={e=>{if(!e.target.closest('button'))winAct('toggleMaximize')}}>
+    <div className="headerBar">
+      <button className="brand" onClick={()=>go('home')} title="League of Legends Coach Home">
+        <span className="brandCrest"><img src="/assets/icon.png" width="32" height="32" alt=""/></span>
+        <span className="brandText"><b>LEAGUE OF LEGENDS</b><small>COACH</small></span>
+      </button>
+      <nav aria-label="Primary navigation">{[['home',LayoutGrid,'Overview'],['reviews',Clapperboard,'Match Reviews'],['trends',ChartNoAxesCombined,'Trends']].map(([k,Icon,title])=>
+        <button key={k} className={k===page?'active':''} onClick={()=>go(k)}><Icon size={15}/><span>{title}</span></button>)}</nav>
+      <div className="headerRight">
+        {data&&<div className="account">
+          {upd?.status==='downloaded'&&<button className="updatePill ready" onClick={()=>modal('settings')} title={upd.message}><Download size={13}/><span>Restart to Update</span></button>}
+          {upd?.status==='available'&&<button className="updatePill" onClick={()=>modal('settings')} title={upd.message}><Download size={13}/><span>Update {upd.availableVersion?'v'+upd.availableVersion:''}</span></button>}
+          {upd?.status==='downloading'&&<button className="updatePill" onClick={()=>modal('settings')} title={upd.message}><Spinner/><span>{Math.round((upd.progress||0)*100)}%</span></button>}
+          {rec?.status==='recording'&&<button className="recPill" onClick={()=>modal('settings')} title={rec.message}><i/><span>REC{rec.champion?' · '+rec.champion:''}</span></button>}
+          {(rec?.status==='finalizing'||rec?.status==='slicing')&&<button className="recPill busy" onClick={()=>modal('settings')} title={rec.message}><Spinner/><span>Slicing MP4</span></button>}
+          <button className="connection" onClick={()=>modal('settings')} title={data.watch.message}>
+            <i className={on?(linked?'live':'idle'):''}/><span>{!on?'Paused':linked?'Client Linked':'Waiting for League'}</span>
+          </button>
+          <button className="identity" title="Summoner & Riot Sync" onClick={()=>modal('sync')}>
+            <span className="summonerRing">
+              <em>{displayName[0]?.toUpperCase() || 'L'}</em>
+              <i className={on?(linked?'live':'idle'):''}/>
+            </span>
+            <span className="summonerMeta">
+              <b>{displayName}</b>
+              <small>{tagLine}</small>
+            </span>
+          </button>
+        </div>}
+        <div className="winControls">
+          <button title="Settings" aria-label="Settings" className="winBtn" onClick={()=>modal('settings')}><Settings size={15}/></button>
+          <button title="Minimize" aria-label="Minimize" className="winBtn" onClick={()=>winAct('minimize')}>
+            <svg width="11" height="11" viewBox="0 0 11 11"><path d="M1 6h9" stroke="currentColor" strokeWidth="1.4"/></svg>
+          </button>
+          <button title={winState.maximized?'Restore':'Maximize'} aria-label={winState.maximized?'Restore':'Maximize'} className="winBtn" onClick={()=>winAct('toggleMaximize')}>
+            {winState.maximized
+              ? <svg width="11" height="11" viewBox="0 0 11 11"><path d="M3 3V1.5h6.5V8H8M1.5 3.5H8V10H1.5Z" fill="none" stroke="currentColor" strokeWidth="1.2"/></svg>
+              : <svg width="11" height="11" viewBox="0 0 11 11"><rect x="1.5" y="1.5" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="1.2"/></svg>}
+          </button>
+          <button title="Close" aria-label="Close" className="winBtn close" onClick={()=>winAct('close')}>
+            <svg width="11" height="11" viewBox="0 0 11 11"><path d="M1.5 1.5l8 8m0-8l-8 8" stroke="currentColor" strokeWidth="1.4"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+}
+
+function Tools({tools}) {
+  if(!tools) return <p><Spinner/> Checking reviewer & capture status…</p>
+  const v=tools.vision
+  const title=v.providerLabel?`${v.providerLabel} · ${v.model}`:`Ollama · ${v.model}`
+  const extra=!v.ready && (!v.provider || v.provider==='ollama') && !/ollama pull/i.test(v.reason || '')
+    ? ' The default local model is installed with ollama pull gemma3:4b.'
+    : ''
+  return <div className="toolInfo">
+    <h3><Sparkles size={16}/> {title}</h3>
+    <p>{v.ready?'Ready to sample up to 12 frames per review.':(v.reason || 'Not ready.')+extra}</p>
+    <h3><Clapperboard size={16}/> Replay capture</h3><p>{tools.capture.ready?'League has an open replay.':tools.capture.reason}</p>
+  </div>
+}
+
+const defaultCatalog = {
+  ollama: { label: 'Ollama (Local — Default)', defaultModel: 'gemma3:4b', presets: ['gemma3:4b', 'gemma3:12b', 'qwen2.5vl:7b'] },
+  'gemini-cli': { label: 'Gemini Subscription (Gemini CLI)', cli: 'gemini', defaultModel: 'auto', presets: ['auto', 'gemini-2.5-pro', 'gemini-2.5-flash'] },
+  'claude-cli': { label: 'Claude Subscription (Claude CLI)', cli: 'claude', defaultModel: 'sonnet', presets: ['sonnet', 'opus', 'claude-sonnet-4-0'] },
+  'codex-cli': { label: 'ChatGPT Subscription (Codex CLI)', cli: 'codex', defaultModel: 'auto', presets: ['auto', 'gpt-5', 'o4-mini', 'gpt-4.1'] },
+  gemini: { label: 'Google Gemini (API Key)', needsKey: true, defaultModel: 'gemini-2.5-flash', presets: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'] },
+  openai: { label: 'OpenAI / ChatGPT (API Key)', needsKey: true, defaultModel: 'gpt-4o', presets: ['gpt-4o', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini'] },
+  anthropic: { label: 'Anthropic / Claude (API Key)', needsKey: true, defaultModel: 'claude-sonnet-4-0', presets: ['claude-sonnet-4-0', 'claude-opus-4-0', 'claude-3-7-sonnet-latest'] },
+  custom: { label: 'OpenAI-Compatible (API Key)', defaultModel: 'gpt-4o', presets: [] }
+}
+
+function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
+  const [busy,setBusy]=useState(false)
+  const [input,setInput]=useState({riotId:data.account || '',platform:data.games[0]?.id.split('_')[0] || 'NA1',queue:'420',from:new Date().getFullYear()+'-01-01'})
+  const [msg,setMsg]=useState('')
+  const [start,setStart]=useState(0)
+  const [keep,setKeep]=useState(data.settings.keep)
+  const [auto,setAuto]=useState(data.settings.auto)
+  const [autoRecord,setAutoRecord]=useState(data.settings.autoRecord!==false)
+  const [deleteRawRecording,setDeleteRawRecording]=useState(data.settings.deleteRawRecording!==false)
+  const [installDir,setInstallDir]=useState(data.config?.league?.installDir || '')
+  const [updateFeedUrl,setUpdateFeedUrl]=useState(data.config?.updates?.feedUrl || '')
+  const [autoCheckUpdates,setAutoCheckUpdates]=useState(data.config?.updates?.autoCheck!==false)
+  const [autoDownloadUpdates,setAutoDownloadUpdates]=useState(!!data.config?.updates?.autoDownload)
+  const upd=data.update || {}
+  const aiInit=data.ai || {}
+  const catalog=aiInit.catalog || defaultCatalog
+  const cliInstalled=aiInit.cliInstalled || {}
+  const [aiProvider,setAiProvider]=useState(aiInit.provider || 'ollama')
+  const [aiModels,setAiModels]=useState(()=>({
+    ollama:'gemma3:4b', 'gemini-cli':'auto', 'claude-cli':'sonnet', 'codex-cli':'auto',
+    gemini:'gemini-2.5-flash', openai:'gpt-4o', anthropic:'claude-sonnet-4-0', custom:'gpt-4o',
+    ...(aiInit.models || {})
+  }))
+  const [customUrl,setCustomUrl]=useState(aiInit.customUrl || '')
+  const [apiKeys,setApiKeys]=useState({})
+  const [clearedKeys,setClearedKeys]=useState({})
+  const [liveTools,setLiveTools]=useState(tools)
+  const currentMeta=catalog[aiProvider] || defaultCatalog.ollama
+  const savedHint=!clearedKeys[aiProvider] ? (aiInit.keyHints?.[aiProvider] || '') : ''
+  const currentModel=aiModels[aiProvider] ?? currentMeta.defaultModel
+  const activeKey=apiKeys[aiProvider] || ''
+  const isCleared=!!clearedKeys[aiProvider]
+  useEffect(()=>{setLiveTools(tools)},[tools])
+  useEffect(()=>{
+    if(kind!=='settings') return
+    let active=true
+    const t=setTimeout(()=>{
+      api('tools',{ai:{provider:aiProvider,model:currentModel,customUrl,apiKey:activeKey,cleared:isCleared}})
+        .then(res=>{if(active)setLiveTools(res)})
+        .catch(()=>{})
+    },200)
+    return ()=>{active=false;clearTimeout(t)}
+  },[kind,aiProvider,currentModel,customUrl,activeKey,isCleared])
+  const setModel=val=>setAiModels(m=>({...m,[aiProvider]:val}))
+  const setKey=val=>{
+    setApiKeys(k=>({...k,[aiProvider]:val}))
+    if(val) setClearedKeys(c=>({...c,[aiProvider]:false}))
+  }
+  const removeKey=()=>{
+    setApiKeys(k=>({...k,[aiProvider]:''}))
+    setClearedKeys(c=>({...c,[aiProvider]:true}))
+  }
+  const close=()=>modal('')
+  const run=async fn=>{setBusy(true); setMsg(''); try{await fn()}catch(e){setMsg(e.message)}finally{setBusy(false)}}
+  const field=k=>({value:input[k],onChange:e=>{setInput({...input,[k]:e.target.value});setStart(0);setMsg('')}})
+  const pickFiles=()=>run(async()=>{
+    const result=await desktop.pickImportFiles()
+    if(result.canceled) return
+    await reload()
+    if(result.id){close();open(result)}
+  })
+  const dropFiles=files=>run(async()=>{
+    const paths=[...files].map(f=>desktop.pathForFile(f)).filter(Boolean)
+    if(!paths.length) throw new Error('Could not read the dropped file path.')
+    const result=await desktop.importPaths(paths)
+    await reload()
+    if(result.id){close();open(result)}
+  })
+  const sync=()=>run(async()=>{
+    const r=await api('sync',{...input,start})
+    await reload()
+    setStart(r.nextStart)
+    setMsg(r.count+' games imported. '+r.skipped+' already saved or unavailable. '+(r.nextStart==null?'History complete for this filter.':''))
+  })
+  return <Modal title={{settings:'Settings',sync:'Sync match history',import:'Import match'}[kind]} close={close}>
+    {kind==='settings'?<>
+      <div className="config"><div><h3>Auto-record live matches</h3><p>Captures live games directly to MP4 with GPU encoding ({data.recorder?.encoder || 'detecting…'}) and slices highlights right after the match — no replay viewer needed. Past matches still convert from .rofl replays.</p></div>
+        <button className={'switch '+(autoRecord?'enabled':'')} role="switch" aria-label="Auto-record live matches" aria-checked={autoRecord} onClick={()=>setAutoRecord(!autoRecord)}><span/></button></div>
+      <div className="config"><div><h3>Delete raw recording after slicing</h3><p>Removes the full-game temp file once your highlight MP4 clips are cut so disk space stays small.</p></div>
+        <button className={'switch '+(deleteRawRecording?'enabled':'')} role="switch" aria-label="Delete raw recording after slicing" aria-checked={deleteRawRecording} onClick={()=>setDeleteRawRecording(!deleteRawRecording)}><span/></button></div>
+      <div className="config"><div><h3>Auto-download replays</h3><p>Check League every 30 seconds. Downloads pause while you queue or play.</p></div>
+        <button className={'switch '+(auto?'enabled':'')} role="switch" aria-label="Automatic downloads" aria-checked={auto} onClick={()=>setAuto(!auto)}><span/></button></div>
+      <div className="config"><div><h3>Replay limit</h3><p>{data.stored} automatic downloads stored</p></div>
+        <Select label="Replay limit" options={[3,5,10].map(n=>[n,n+' games'])} value={keep} change={v=>setKeep(Number(v))}/></div>
+      <p>After the limit, League of Legends Coach deletes the oldest replay it downloaded. Manual saves, highlights, statistics and notes stay on disk.</p>
+      <div className="aiBox">
+        <div className="between">
+          <h3><FolderOpen size={16}/>League folder &amp; config.json</h3>
+          <button type="button" className="link" onClick={()=>desktop.openConfig().then(()=>report('Opened config.json in Explorer.')).catch(e=>report(e.message))}><FolderOpen size={14}/>Open config.json</button>
+        </div>
+        <label>League of Legends install folder <small>(leave blank to auto-detect on any drive)</small>
+          <div className="row">
+            <input value={installDir} onChange={e=>setInstallDir(e.target.value)} placeholder={`Auto-detected: ${data.detectedInstallDir || 'C:/Riot Games/League of Legends'}`}/>
+            <button type="button" className="secondary" onClick={()=>desktop.pickLeagueDir().then(r=>{if(!r.canceled){setInstallDir(r.folder);reload()}}).catch(e=>report(e.message))}>Browse</button>
+          </div>
+        </label>
+        <small>All preferences are saved to <code>config.json</code>. API keys stay encrypted locally with Windows DPAPI.</small>
+      </div>
+      <div className="aiBox">
+        <div className="between">
+          <h3><CloudDownload size={16}/>App updates <small>v{upd.version || '1.0.0'}</small></h3>
+          <button type="button" className="link" disabled={busy||upd.status==='checking'||upd.status==='downloading'} onClick={()=>run(async()=>{
+            const s=await desktop.checkUpdate()
+            await reload()
+            if(s?.message) setMsg(s.message)
+          })}>{upd.status==='checking'?<Spinner/>:<RefreshCw size={14}/>}Check now</button>
+        </div>
+        <p>{upd.message || 'Check for new releases from your GitHub repo or HTTPS update server.'}</p>
+        {upd.status==='downloading'&&<progress className="wide" value={upd.progress||0} max={1}/>}
+        {upd.status==='available'&&<button type="button" className="primary wide" disabled={busy} onClick={()=>run(async()=>{await desktop.downloadUpdate();await reload()})}><Download size={16}/>Download update v{upd.availableVersion}</button>}
+        {upd.status==='downloaded'&&<button type="button" className="primary wide" disabled={busy} onClick={()=>run(async()=>{await desktop.installUpdate()})}><Download size={16}/>Restart &amp; install v{upd.availableVersion}</button>}
+        <label>Update feed URL or GitHub repo <small>(saved in config.json)</small>
+          <input value={updateFeedUrl} onChange={e=>setUpdateFeedUrl(e.target.value)} placeholder="https://github.com/owner/repo or https://host/releases/"/>
+        </label>
+        <div className="config"><div><h3>Check for updates on startup</h3><p>Checks automatically once an update feed URL is configured.</p></div>
+          <button type="button" className={'switch '+(autoCheckUpdates?'enabled':'')} role="switch" aria-label="Check for updates on startup" aria-checked={autoCheckUpdates} onClick={()=>setAutoCheckUpdates(!autoCheckUpdates)}><span/></button></div>
+        <div className="config"><div><h3>Download updates automatically</h3><p>Downloads in the background when a new version is published.</p></div>
+          <button type="button" className={'switch '+(autoDownloadUpdates?'enabled':'')} role="switch" aria-label="Download updates automatically" aria-checked={autoDownloadUpdates} onClick={()=>setAutoDownloadUpdates(!autoDownloadUpdates)}><span/></button></div>
+      </div>
+      <div className="aiBox">
+        <h3><Sparkles size={16}/>AI reviewer</h3>
+        <p>Use Ollama locally by default, connect your signed-in ChatGPT / Claude / Gemini subscription CLI, or enter an API key.</p>
+        <label>Provider
+          <select value={aiProvider} onChange={e=>setAiProvider(e.target.value)}>
+            <optgroup label="Local (Default)">
+              <option value="ollama">Ollama (Local — Default)</option>
+            </optgroup>
+            <optgroup label="Use Your Subscription (No API Key)">
+              <option value="gemini-cli">Gemini Subscription (Gemini CLI{cliInstalled['gemini-cli']?' — Installed':''})</option>
+              <option value="claude-cli">Claude Pro / Max (Claude CLI{cliInstalled['claude-cli']?' — Installed':''})</option>
+              <option value="codex-cli">ChatGPT Plus / Pro (Codex CLI{cliInstalled['codex-cli']?' — Installed':''})</option>
+            </optgroup>
+            <optgroup label="Developer API Keys">
+              <option value="gemini">Google Gemini (API Key)</option>
+              <option value="openai">OpenAI / ChatGPT (API Key)</option>
+              <option value="anthropic">Anthropic / Claude (API Key)</option>
+              <option value="custom">OpenAI-Compatible (OpenRouter, xAI, LM Studio…)</option>
+            </optgroup>
+          </select>
+        </label>
+        {aiProvider==='custom'&&<label>Endpoint base URL
+          <input value={customUrl} onChange={e=>setCustomUrl(e.target.value)} placeholder="https://openrouter.ai/api/v1"/>
+        </label>}
+        <label>Vision model
+          <input value={currentModel} onChange={e=>setModel(e.target.value)} placeholder={currentMeta.defaultModel}/>
+        </label>
+        {currentMeta.presets?.length>0&&<div className="chips">
+          {currentMeta.presets.map(preset=><button type="button" key={preset} className={'chip'+(currentModel===preset?' active':'')} onClick={()=>setModel(preset)}>{preset}</button>)}
+        </div>}
+        {currentMeta.cli&&<small>{cliInstalled[aiProvider]
+          ? `Detected "${currentMeta.cli}" CLI on this PC. Reviews run automatically through your signed-in subscription.`
+          : (currentMeta.setupHint || `Install "${currentMeta.cli}" CLI and sign in to use your subscription.`)}</small>}
+        {(currentMeta.needsKey || aiProvider==='custom')&&<label>
+          <span className="keyMeta">
+            <span><KeyRound size={14}/> API key {aiProvider==='custom'&&<small>(optional for localhost)</small>}</span>
+            {savedHint&&<span className="row"><span className="keyBadge">Saved: {savedHint}</span>
+              {savedHint!=='From .env'&&<button type="button" className="link muted" onClick={removeKey}><Trash2 size={13}/>Clear</button>}</span>}
+          </span>
+          <input type="password" autoComplete="off" spellCheck="false" value={apiKeys[aiProvider] || ''} onChange={e=>setKey(e.target.value)}
+            placeholder={savedHint?`Keep saved key (${savedHint}) or paste a new key`:`Paste your ${currentMeta.label} key`}/>
+          <small>Encrypted locally on this PC with Windows Data Protection (DPAPI).</small>
+        </label>}
+      </div>
+      <div className="notice"><Radio size={17}/><div><b>{data.watch.phase || 'Client status'}</b><p>{data.watch.message}</p></div></div>
+      {data.errors.map(e=><p key={e}>{e}</p>)}
+      <Tools tools={liveTools}/>
+      <div className="between"><button className="link muted" disabled={busy} onClick={()=>run(async()=>{await desktop.quit()})}><Power size={15}/>Quit League of Legends Coach</button>
+        <button className="primary" disabled={busy} onClick={()=>run(async()=>{
+          const clearKeys=Object.entries(clearedKeys).filter(([,v])=>v).map(([k])=>k)
+          await api('settings',{keep,auto,autoRecord,deleteRawRecording,installDir,updates:{feedUrl:updateFeedUrl,autoCheck:autoCheckUpdates,autoDownload:autoDownloadUpdates},ai:{provider:aiProvider,models:aiModels,customUrl,apiKeys,clearKeys}})
+          await reload()
+          await checkTools?.()
+          close()
+          report('Settings saved.')
+        })}>{busy?<Spinner/>:<Check size={15}/>} Save settings</button></div>
+    </>:kind==='import'?<>
+      <p>Choose downloaded replays or Riot Match-v5 JSON. League of Legends Coach reads the files directly from disk and saves the analysis.</p>
+      <button type="button" className="drop" disabled={busy} onClick={pickFiles} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();dropFiles(e.dataTransfer.files)}}>
+        {busy?<Spinner/>:<FileUp size={30}/>}<b>Choose files or drop them here</b><small>.rofl · .json</small>
+      </button>
+      <p>For MP4 and WebM video, open its match first and choose <strong>Add video</strong> to cut highlights.</p>
+      <button className="secondary wide" onClick={()=>modal('sync')}><CloudDownload size={17}/>Sync from Riot history</button>
+      <button className="link" onClick={()=>{close();open({id:'DEMO_2026'})}}>Explore a sample match <ChevronRight size={15}/></button>
+    </>:<>
+      <p>Fetch ten matches at a time from Riot. Your season totals cover only the matches you import.</p>
+      {!data.hasKey&&<div className="notice"><CircleHelp size={19}/><p>For season sync, add <code>RIOT_API_KEY</code> to the project’s <code>.env</code> and restart. Get a key on the <a href="https://developer.riotgames.com/" target="_blank" rel="noreferrer">Riot Developer Portal</a>. Local replay downloads work without it.</p></div>}
+      <label>Riot ID<input {...field('riotId')} placeholder="Name#Tag"/></label>
+      <div className="fieldRow"><label>Platform<select {...field('platform')}>{'NA1 EUW1 EUN1 KR JP1 OC1 BR1 LA1 LA2 RU TR1 TW2 VN2 SG2 TH2 PH2 ME1'.split(' ').map(p=><option key={p}>{p}</option>)}</select></label>
+      <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option><option value="">All queues</option></select></label></div>
+      <label>Since<input type="date" {...field('from')}/></label>
+      <button className="primary wide" disabled={busy||!data.hasKey||start===null} onClick={sync}>{busy?<Spinner/>:<CloudDownload size={17}/>}{start?'Sync next 10':'Sync matches'}</button>
+    </>}
+    {msg&&<p role="status" className="notice">{msg}</p>}
+  </Modal>
+}
+
+function App(){
+  const [data,setData]=useState(null)
+  const [route,setRoute]=useState(location.hash.slice(1)||'home')
+  const [sheet,modal]=useState('')
+  const [tools,setTools]=useState(null)
+  const [checking,setChecking]=useState(false)
+  const [toast,report]=useState('')
+  const [stopped,setStopped]=useState(false)
+  const [revision,bump]=useState(0)
+  const [winState,setWinState]=useState({maximized:false,focused:true})
+  const bodyRef=useRef()
+  const go=(name)=>{location.hash=name}
+  const open=(g,kind='')=>go('reviews/'+g.id+(kind?'/'+kind:''))
+  const [page,id,kind]=route.split('/')
+  const reload=async()=>{const d=await api('library');setData(d);return d}
+  const winAct=action=>desktop.windowAction(action).then(s=>{if(s)setWinState(s)}).catch(e=>report(e.message))
+  const refresh=async()=>{
+    setChecking(true)
+    try {const d=await api('check',{});setData(d);report(d.watch.message)}catch(e){report(e.message)}
+    finally{setChecking(false)}
+  }
+  const checkTools=()=>api('tools').then(setTools).catch(e=>report(e.message))
+  useEffect(()=>{
+    function update(){setRoute(location.hash.slice(1)||'home');bodyRef.current?.scrollTo(0,0)}
+    window.addEventListener('hashchange',update)
+    const off=window.leagueCoach?.onUpdate?.(()=>{reload().catch(()=>{})})
+    const offWin=desktop.onWindowState?.(s=>{if(s)setWinState(s)})
+    desktop.windowAction('state').then(s=>{if(s)setWinState(s)}).catch(()=>{})
+    reload().catch(e=>report(e.message))
+    return ()=>{window.removeEventListener('hashchange',update);off?.();offWin?.()}
+  },[])
+  useEffect(()=>{if(sheet==='settings'||id) checkTools()},[sheet,id])
+  useEffect(()=>{
+    if(stopped) return
+    let active=true
+    const timer=setInterval(async()=>{
+      try{
+        const s=await api('status')
+        if(!active)return
+        if(s.job?.status!==data?.job?.status || s.watch.checked!==data?.watch?.checked ||
+           s.recorder?.status!==data?.recorder?.status || s.recorder?.message!==data?.recorder?.message ||
+           s.update?.status!==data?.update?.status || s.update?.progress!==data?.update?.progress ||
+           (typeof s.matchCount==='number' && s.matchCount!==data?.games?.length)){
+          if(s.job&&s.job.status!=='running'&&s.job.status!==data?.job?.status){bump(v=>v+1);report(s.job.message)}
+          await reload()
+        } else if(s.job?.status==='running')setData(d=>({...d,...s}))
+      }catch{if(active)report('Lost connection to the League of Legends Coach backend.')}
+    },data?.job?.status==='running'?1000:4500)
+    return ()=>{active=false;clearInterval(timer)}
+  },[data?.job?.status,data?.watch?.checked,stopped])
+  useEffect(()=>{if(toast){const t=setTimeout(()=>report(''),5500);return ()=>clearTimeout(t)}},[toast])
+  const job=data?.job
+  if(stopped) return <div className="clientShell focused"><div className="empty"><h1>League of Legends Coach closed</h1><p>Reopen League of Legends Coach to resume.</p></div></div>
+  return <div className={'clientShell'+(winState.maximized?' maximized':'')+(winState.focused?' focused':'')}>
+    <span className="frameCorner tl" aria-hidden="true"/><span className="frameCorner tr" aria-hidden="true"/>
+    <span className="frameCorner bl" aria-hidden="true"/><span className="frameCorner br" aria-hidden="true"/>
+    <Header {...{data,page,go,modal,winState,winAct}}/>
+    <div className="clientBody" ref={bodyRef}>
+      <main className="container">
+        {job?.status==='running'&&<div className="running"><Spinner/><span>{job.message}</span><progress value={job.progress} max={1}/><button className="link" onClick={()=>api('cancel',{}).catch(e=>report(e.message))}>Cancel</button></div>}
+        {!data?<div className="empty"><Spinner/> Reading matches…</div>:id?<Review key={id} {...{id,kind,go,open,report,modal,data,reload,tools,revision,checkTools}}/>:
+          <Overview {...{data,page,go,open,modal,refresh,checking}}/>}
+        {data&&sheet&&<Sheet key={sheet} {...{data,modal,open,reload,report,tools,checkTools}} kind={sheet} stop={()=>setStopped(true)}/>}
+      </main>
+      <footer className="container">League of Legends Coach is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</footer>
+    </div>
+    {toast&&<button className="toast" role="status" onClick={()=>report('')}>{toast} <X size={16}/></button>}
+  </div>
+}
+createRoot(document.getElementById('root')).render(<App/>)
