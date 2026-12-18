@@ -125,6 +125,8 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
   const catalog=aiInit.catalog || defaultCatalog
   const cliInstalled=aiInit.cliInstalled || {}
   const [aiProvider,setAiProvider]=useState(aiInit.provider || 'ollama')
+  const [cloudConsent,setCloudConsent]=useState(!!aiInit.cloudConsent)
+  const [aiMode,setAiMode]=useState((aiInit.provider && aiInit.provider!=='ollama') ? 'cloud' : 'local')
   const [aiModels,setAiModels]=useState(()=>({
     ollama:'gemma3:4b', 'agy-cli':'gemini-4-carbon-medium', 'gemini-cli':'auto', 'claude-cli':'sonnet', 'codex-cli':'auto',
     gemini:'gemini-2.5-flash', openai:'gpt-4o', anthropic:'claude-sonnet-4-0', custom:'gpt-4o',
@@ -144,12 +146,21 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
     if(kind!=='settings') return
     let active=true
     const t=setTimeout(()=>{
-      api('tools',{ai:{provider:aiProvider,model:currentModel,customUrl,apiKey:activeKey,cleared:isCleared}})
+      api('tools',{ai:{provider:aiProvider,cloudConsent,model:currentModel,customUrl,apiKey:activeKey,cleared:isCleared}})
         .then(res=>{if(active)setLiveTools(res)})
         .catch(()=>{})
     },200)
     return ()=>{active=false;clearTimeout(t)}
-  },[kind,aiProvider,currentModel,customUrl,activeKey,isCleared])
+  },[kind,aiProvider,cloudConsent,currentModel,customUrl,activeKey,isCleared])
+  const chooseAiMode=mode=>{
+    setAiMode(mode)
+    if(mode==='local'){
+      setAiProvider('ollama')
+    } else if(aiProvider==='ollama'){
+      const firstInstalledCli=['agy-cli','gemini-cli','claude-cli','codex-cli'].find(k=>cliInstalled[k])
+      setAiProvider(firstInstalledCli || 'gemini')
+    }
+  }
   const setModel=val=>setAiModels(m=>({...m,[aiProvider]:val}))
   const setKey=val=>{
     setApiKeys(k=>({...k,[aiProvider]:val}))
@@ -195,12 +206,26 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
       <small>Older MP4 VODs and auto-downloaded replays are pruned automatically. Match stats, AI verdicts, and notes always stay saved.</small>
       <div className="aiBox">
         <h3><Sparkles size={16}/>AI reviewer</h3>
-        <p>Use Ollama locally by default, connect your signed-in ChatGPT / Claude / Gemini subscription CLI, or enter an API key.</p>
-        <label>Provider
-          <select value={aiProvider} onChange={e=>setAiProvider(e.target.value)}>
-            <optgroup label="Local (Default)">
-              <option value="ollama">Ollama (Local — Default)</option>
-            </optgroup>
+        <p>Choose <strong>Local AI</strong> if your PC has a capable GPU/RAM, or <strong>Cloud AI</strong> as an optional, consent-based alternative with zero local model overhead.</p>
+        <div className="aiModeGrid" role="radiogroup" aria-label="AI processing mode">
+          <button type="button" role="radio" aria-checked={aiMode==='local'} className={'aiModeCard'+(aiMode==='local'?' active':'')} onClick={()=>chooseAiMode('local')}>
+            <div className="between"><b><HardDrive size={14}/> Local AI</b><span className="verdictBadge">{aiMode==='local'?'Selected':'100% Local'}</span></div>
+            <small>Runs Ollama on your own hardware. Zero data leaves your PC; requires a local vision model &amp; VRAM.</small>
+          </button>
+          <button type="button" role="radio" aria-checked={aiMode==='cloud'} className={'aiModeCard'+(aiMode==='cloud'?' active':'')} onClick={()=>chooseAiMode('cloud')}>
+            <div className="between"><b><Wifi size={14}/> Cloud AI</b><span className="verdictBadge">{aiMode==='cloud'?'Selected':'Fast · No GPU Req.'}</span></div>
+            <small>Optional, consent-based. Sends up to 12 selected 1280px match frames (usernames omitted from prompt).</small>
+          </button>
+        </div>
+        {aiMode==='cloud'&&<div className="config consentRow">
+          <div>
+            <h3>Consent to send selected match frames to Cloud AI</h3>
+            <p>Required for Cloud AI. Only up to 12 selected JPEG stills and match timestamps are sent when you click Review.</p>
+          </div>
+          <button type="button" className={'switch '+(cloudConsent?'enabled':'')} role="switch" aria-label="Consent to send selected frames to Cloud AI" aria-checked={cloudConsent} onClick={()=>setCloudConsent(!cloudConsent)}><span/></button>
+        </div>}
+        {aiMode==='cloud'&&<label>Cloud provider
+          <select value={aiProvider==='ollama'?'gemini':aiProvider} onChange={e=>setAiProvider(e.target.value)}>
             <optgroup label="Use Your Subscription (No API Key)">
               <option value="agy-cli">Antigravity (Gemini 4 Neon &amp; Carbon — agy CLI{cliInstalled['agy-cli']?' — Installed':''})</option>
               <option value="gemini-cli">Gemini Subscription (Gemini CLI{cliInstalled['gemini-cli']?' — Installed':''})</option>
@@ -214,20 +239,21 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
               <option value="custom">OpenAI-Compatible (OpenRouter, xAI, LM Studio…)</option>
             </optgroup>
           </select>
-        </label>
-        {aiProvider==='custom'&&<label>Endpoint base URL
+        </label>}
+        {aiMode==='cloud'&&aiProvider==='custom'&&<label>Endpoint base URL
           <input value={customUrl} onChange={e=>setCustomUrl(e.target.value)} placeholder="https://openrouter.ai/api/v1"/>
         </label>}
-        <label>Vision model
+        <label>{aiMode==='local'?'Local Ollama vision model':'Vision model'}
           <input value={currentModel} onChange={e=>setModel(e.target.value)} placeholder={currentMeta.defaultModel}/>
         </label>
         {currentMeta.presets?.length>0&&<div className="chips">
           {currentMeta.presets.map(preset=><button type="button" key={preset} className={'chip'+(currentModel===preset?' active':'')} onClick={()=>setModel(preset)}>{preset}</button>)}
         </div>}
-        {currentMeta.cli&&<small>{cliInstalled[aiProvider]
-          ? `Detected "${currentMeta.cli}" CLI on this PC. Reviews run automatically through your signed-in subscription.`
+        {aiMode==='local'&&<small>Runs locally via <code>127.0.0.1:11434</code>. Don&apos;t want local hardware overhead? Switch to <strong>Cloud AI</strong> above.</small>}
+        {aiMode==='cloud'&&currentMeta.cli&&<small>{cliInstalled[aiProvider]
+          ? `Detected "${currentMeta.cli}" CLI on this PC. Selected frames are reviewed through your signed-in subscription.`
           : (currentMeta.setupHint || `Install "${currentMeta.cli}" CLI and sign in to use your subscription.`)}</small>}
-        {(currentMeta.needsKey || aiProvider==='custom')&&<label>
+        {aiMode==='cloud'&&(currentMeta.needsKey || aiProvider==='custom')&&<label>
           <span className="keyMeta">
             <span><KeyRound size={14}/> API key {aiProvider==='custom'&&<small>(optional for localhost)</small>}</span>
             {savedHint&&<span className="row"><span className="keyBadge">Saved: {savedHint}</span>
@@ -284,7 +310,8 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
       <div className="between modalActions"><button type="button" className="link muted" disabled={busy} onClick={()=>run(async()=>{await desktop.quit()})}><Power size={15}/>Quit Coach Donger</button>
         <button type="button" className="primary" disabled={busy} onClick={()=>run(async()=>{
           const clearKeys=Object.entries(clearedKeys).filter(([,v])=>v).map(([k])=>k)
-          await api('settings',{keep,auto,includeCasualModes,autoRecord,installDir,updates:{feedUrl:updateFeedUrl,autoCheck:autoCheckUpdates,autoDownload:autoDownloadUpdates},ai:{provider:aiProvider,models:aiModels,customUrl,apiKeys,clearKeys}})
+          const finalProvider=aiMode==='local'?'ollama':(aiProvider==='ollama'?'gemini':aiProvider)
+          await api('settings',{keep,auto,includeCasualModes,autoRecord,installDir,updates:{feedUrl:updateFeedUrl,autoCheck:autoCheckUpdates,autoDownload:autoDownloadUpdates},ai:{provider:finalProvider,cloudConsent,models:aiModels,customUrl,apiKeys,clearKeys}})
           await reload()
           await checkTools?.()
           close()

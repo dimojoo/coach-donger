@@ -11,7 +11,7 @@ import { fetchMatch, fetchTimeline, setRiotApiKey, syncSeason } from '../lib/rio
 import { Jobs } from '../lib/jobs.mjs'
 import { findCli, prepareReviewPack, providers, visionStatus } from '../lib/vision.mjs'
 import { replayStatus } from '../lib/record.mjs'
-import { ensureReplayApiEnabled, jumpToReplayMoment, readInstalledPatch, recoverGameCfgBackup } from '../lib/replay-auto.mjs'
+import { captureReplayReviewStills, ensureReplayApiEnabled, jumpToReplayMoment, readInstalledPatch, recoverGameCfgBackup } from '../lib/replay-auto.mjs'
 import { LiveRecorder } from '../lib/live-recorder.mjs'
 import { openConfig } from '../lib/config.mjs'
 import { resolveLeagueInstallDir, setConfiguredLeaguePaths } from '../lib/league-paths.mjs'
@@ -99,6 +99,9 @@ function ensureAiSettings() {
     }
   }
   if (typeof db.ai.customUrl !== 'string') db.ai.customUrl = ''
+  if (typeof db.ai.cloudConsent !== 'boolean') {
+    db.ai.cloudConsent = providers[db.ai.provider]?.local === false
+  }
   return db.ai
 }
 
@@ -157,6 +160,7 @@ function getAiRuntimeConfig(overrideProvider) {
   const meta = providers[provider]
   return {
     provider,
+    cloudConsent: !!ai.cloudConsent,
     model: ai.models[provider] || meta.defaultModel,
     baseUrl: ai.customUrl,
     apiKey: !meta.needsKey && provider !== 'custom' ? '' : readApiKey(provider)
@@ -176,6 +180,7 @@ function publicAiSettings() {
   }
   return {
     provider: ai.provider,
+    cloudConsent: !!ai.cloudConsent,
     models: { ...ai.models },
     customUrl: ai.customUrl,
     keyHints,
@@ -483,6 +488,7 @@ function registerIpc() {
   handle('coach:tools', async data => ({
     vision: await visionStatus(undefined, data?.ai ? {
       provider: data.ai.provider,
+      cloudConsent: typeof data.ai.cloudConsent === 'boolean' ? data.ai.cloudConsent : ensureAiSettings().cloudConsent,
       model: data.ai.model,
       baseUrl: data.ai.customUrl,
       apiKey: data.ai.apiKey?.trim() || (data.ai.cleared ? '' : readApiKey(data.ai.provider))
@@ -672,6 +678,7 @@ function registerIpc() {
       updater.configure(cfgStore.config.updates)
     }
     if (data.ai && typeof data.ai === 'object') {
+      if (typeof data.ai.cloudConsent === 'boolean') cfgStore.config.ai.cloudConsent = data.ai.cloudConsent
       const { provider, models, customUrl, apiKeys, clearKeys } = data.ai
       if (Object.hasOwn(providers, provider)) cfgStore.config.ai.provider = provider
       if (models && typeof models === 'object') {
@@ -818,10 +825,30 @@ function registerIpc() {
     const chosen = key
       ? mediaList.filter(c => c.key === key).slice(0, 1)
       : mediaList.filter(c => cutFiles.has(c.file))
-    if (!chosen.length) throw new Error('Select a highlight or generate clips first.')
-    const sources = chosen.map(({ file, start, end }) => ({ file, start, end }))
+    let sources = []
+    let preCapturedFrames
+    if (chosen.length) {
+      sources = chosen.map(({ file, start, end }) => ({ file, start, end }))
+    } else if (!key && analysis.replay?.canOpen) {
+      const recCfg = db.settings?.recording || {}
+      preCapturedFrames = await captureReplayReviewStills({
+        moments: analysis.moments,
+        queue: match?.queue || analysis.queue || '',
+        duration: analysis.duration,
+        patch: analysis.patch,
+        player: analysis.player,
+        roflPath: roflFor(id),
+        matchId: id,
+        bgWidth: recCfg.backgroundReplayWidth,
+        bgHeight: recCfg.backgroundReplayHeight,
+        tuckOffscreen: recCfg.tuckReplayOffscreen !== false
+      })
+    } else {
+      throw new Error('Select a highlight, generate clips, or open a current-patch match with an available replay.')
+    }
     const pack = await prepareReviewPack({
       sources,
+      ...(preCapturedFrames ? { preCapturedFrames } : {}),
       player: analysis.player,
       moments: analysis.moments,
       queue: match?.queue || analysis.queue || '',

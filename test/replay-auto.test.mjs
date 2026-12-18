@@ -7,6 +7,7 @@ import path from 'node:path'
 import {
   applyBackgroundReplayCfg,
   autoRecordHighlights,
+  captureReplayReviewStills,
   ensureLeagueClientReady,
   ensureReplayApiEnabled,
   openReplayForMatch,
@@ -173,4 +174,47 @@ test('ensureLeagueClientReady auto-launches League when offline and waits until 
   assert.equal(clientLaunched, 1)
   assert.ok(connectAttempts >= 4)
   assert.ok(stages.some(s => /Launching League of Legends client automatically/i.test(s)))
+})
+
+test('captureReplayReviewStills grabs selected micro-burst stills directly from replay without encoding MP4 video', async () => {
+  let recordedClips = null
+  let mp4Calls = 0
+  let frameExtractions = 0
+
+  const frames = await captureReplayReviewStills({
+    matchId: 'NA1_5700557265',
+    duration: 1800,
+    patch: '16.24',
+    player: { champion: 'Riven', team: 100 },
+    moments: [
+      { kind: 'death', time: 210 },
+      { kind: 'fight', time: 740, involved: true }
+    ],
+    deps: {
+      readInstalledPatch: () => '16.24',
+      applyBackgroundReplayCfg: async () => ({ applied: true, restore: async () => {} }),
+      tuckReplayWindow: async () => true,
+      closeReplay: async () => true,
+      replayStatus: async () => ({ ready: true, duration: 1800, time: 0 }),
+      focusPlayerCamera: async () => true,
+      recordHighlights: async args => {
+        recordedClips = args.clips
+        return args.clips.map((c, idx) => ({ ...c, file: `micro-${idx}.webm` }))
+      },
+      toMp4: async () => { mp4Calls++ },
+      frame: async (_file, pos) => {
+        frameExtractions++
+        return Buffer.from(`still-${Math.round(pos)}`)
+      }
+    }
+  })
+
+  assert.equal(mp4Calls, 0)
+  assert.ok(Array.isArray(recordedClips) && recordedClips.length === 2)
+  // Total recorded replay window across both moments is only ~20s instead of 1800s full video
+  const totalSec = recordedClips.reduce((s, c) => s + (c.end - c.start), 0)
+  assert.ok(totalSec < 30)
+  assert.equal(frames.length, 6)
+  assert.equal(frameExtractions, 6)
+  assert.ok(frames.every(f => Buffer.isBuffer(f.buffer) && Number.isFinite(f.time)))
 })

@@ -403,3 +403,56 @@ test('ARAM AI prompt uses casual brawl recap persona ([HIGHLIGHT], [LIMIT TEST],
   assert.doesNotMatch(aramPrompt, /WAVE STATE & LOW-LEVEL LANING MICRO/)
   assert.doesNotMatch(aramPrompt, /Should be ignored on ARAM/)
 })
+
+test('cloud AI requires explicit cloudConsent before sending selected frames, while local custom endpoints remain exempt', async t => {
+  const io = mockMedia(5)
+  const blockedCloud = await visionStatus(undefined, {
+    provider: 'gemini',
+    apiKey: 'AIzaSyFakeKey123',
+    cloudConsent: false
+  })
+  assert.equal(blockedCloud.ready, false)
+  assert.equal(blockedCloud.needsConsent, true)
+  assert.match(blockedCloud.reason, /Cloud AI consent/i)
+  await assert.rejects(
+    reviewVision({
+      preCapturedFrames: [{ time: 90, kind: 'fight', buffer: Buffer.from('jpg') }],
+      config: { provider: 'gemini', apiKey: 'AIzaSyFakeKey123', cloudConsent: false }
+    }, io),
+    /Cloud AI consent/i
+  )
+
+  const localCustom = await visionStatus(undefined, {
+    provider: 'custom',
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    cloudConsent: false
+  })
+  assert.equal(localCustom.ready, true)
+
+  const remoteCustomNoConsent = await visionStatus(undefined, {
+    provider: 'custom',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    apiKey: 'sk-or-123',
+    cloudConsent: false
+  })
+  assert.equal(remoteCustomNoConsent.ready, false)
+  assert.equal(remoteCustomNoConsent.needsConsent, true)
+
+  // Pre-captured replay frames work directly without any MP4/WebM video file
+  mockHttps(t, () => ({
+    json: {
+      candidates: [{ content: { parts: [{ text: '1:30 [RIGHT] Clean trade: Nice spacing.' }] } }]
+    }
+  }))
+  const res = await reviewVision({
+    preCapturedFrames: [
+      { time: 90, kind: 'kill', buffer: Buffer.from('jpeg-1') },
+      { time: 185, kind: 'fight', buffer: Buffer.from('jpeg-2') }
+    ],
+    player: { champion: 'Riven', role: 'TOP' },
+    config: { provider: 'gemini', apiKey: 'AIzaSyFakeKey123', cloudConsent: true }
+  }, io)
+  assert.equal(res.frames, 2)
+  assert.equal(io.frames.length, 0)
+  assert.match(res.text, /1:30 \[RIGHT\]/)
+})

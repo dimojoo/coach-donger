@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,Check,ChevronLeft,ChevronRight,Clapperboard,ClipboardCopy,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,FolderOpen,Image,Lightbulb,Play,RefreshCw,Scale,Settings2,Skull,Sparkles,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Check,ChevronLeft,ChevronRight,Clapperboard,ClipboardCopy,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,FolderOpen,HardDrive,Image,Lightbulb,Play,RefreshCw,Scale,Settings2,Skull,Sparkles,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video,Wifi} from 'lucide-react'
 import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,formatQueue,avatarStyle} from './common'
 
 const kinds={ai:['AI Review',Sparkles],opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
@@ -383,6 +383,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const videoFor=m=>findClipFor(media,m)
   const activeHasVod=!!videoFor(active)
   const converting=data.job?.status==='running'&&data.job?.kind==='autoCapture'&&data.job?.id===id
+  const snapshottingAi=data.job?.status==='running'&&data.job?.kind==='vision'&&data.job?.id===id&&!clip
   const otherJob=data.job?.status==='running'&&data.job?.id!==id ? data.job : null
   const otherJobGame=otherJob ? data.games.find(g=>g.id===otherJob.id) : null
   const otherJobName=otherJobGame ? `${names(otherJobGame.player.champion)}${otherJobGame.opponent?' vs '+names(otherJobGame.opponent):''}` : otherJob?.id
@@ -585,6 +586,12 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               <progress value={data.job.progress||0} max={1}/>
               <p><small>Recording in the background — your League settings stay untouched.</small></p>
             </div></div>:
+            snapshottingAi?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
+              <h2>Fast AI snapshot review in progress…</h2>
+              <p>{data.job.message} · {Math.round((data.job.progress||0)*100)}%</p>
+              <progress value={data.job.progress||0} max={1}/>
+              <p><small>Grabbing selected key frames directly from your replay — skipping full video recording.</small></p>
+            </div></div>:
             otherJob?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
               <h2>Another replay is currently loading</h2>
               <p><strong>{otherJobName}</strong> — {otherJob.message} ({Math.round((otherJob.progress||0)*100)}%)</p>
@@ -597,13 +604,18 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             <div className="placeholder" style={avatarStyle(p.champion)}><div><Clapperboard size={28}/>
               <h2>{demo?'Sample timeline':replay?.canOpen?'Ready to load replay':replay?.hasRofl&&!replay?.compatible?`Patch ${game.patch} replay expired`:'No replay saved'}</h2>
               <p>{demo?'Choose a moment to see coaching notes.':
-                replay?.canOpen?'Click below to load clips for this match.':
+                replay?.canOpen?'Run a fast AI review from selected replay frames, or record MP4 clips below (future live games record automatically).':
                 replay?.hasRofl&&!replay?.compatible?`League updated to Patch ${replay.installedPatch}, so older Patch ${game.patch} replays can’t be loaded.`:
                 'No replay file was found for this match. You can still attach your own video recording below.'}</p>
               {!demo&&replay?.canOpen&&<>
                 <div className="vodActions">
-                  <button className="primary" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={16}/>Load full game MP4 ({clock(game.duration)})</button>
-                  {moments.length>0&&game.reviewSeconds>0&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Highlights only ({clock(game.reviewSeconds)})</button>}
+                  <button className="primary" disabled={locked} onClick={()=>{
+                    setConsoleTab('ai')
+                    if(tools?.vision?.ready) start('vision',{})
+                    else modal('settings')
+                  }}><Sparkles size={16}/>{tools?.vision?.ready?(nonRift?'Fast AI Brawl Recap (Frames only)':'Fast AI Review (Frames only)'):'Configure AI for Fast Frame Review'}</button>
+                  {moments.length>0&&game.reviewSeconds>0&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Highlights MP4 ({clock(game.reviewSeconds)})</button>}
+                  <button className="secondary" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={16}/>Full game MP4 ({clock(game.duration)})</button>
                 </div>
                 <div className="vodSub">
                   <button className="link muted" disabled={locked} onClick={()=>showAdd(true)}><Upload size={14}/>Use my own video file instead</button>
@@ -698,10 +710,12 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
 
           <div className="consoleBody">
             {consoleTab==='ai'&&(!demo?<>
-              <div className="between">
+              <div className="between" style={{flexWrap:'wrap',gap:8}}>
                 <h2><Sparkles size={19}/>{nonRift?`AI ${formatQueue(game.queue)||'ARAM'} Recap`:'AI Coach review'}</h2>
                 <div className="row">
-                  <button className="link" onClick={()=>modal('settings')} title={tools?.vision?`AI model: ${tools.vision.model}`:'Configure AI model'}><Settings2 size={15}/>Model</button>
+                  <button className="chip" onClick={()=>modal('settings')} title="Switch between Local AI and consent-based Cloud AI">
+                    {tools?.vision?.local===false?<Wifi size={12}/>:<HardDrive size={12}/>}&nbsp;{tools?.vision?.local===false?'Cloud AI':'Local AI'}{tools?.vision?.model?` · ${tools.vision.model}`:''}
+                  </button>
                   <button className="icon" onClick={checkTools} title="Refresh AI status"><RefreshCw size={16}/></button>
                 </div>
               </div>
@@ -714,13 +728,28 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               <p>{nonRift
                 ? 'No ranked climb lectures — get a fun, mechanics-first recap of your clutch highlights, spicy limit-tests, combo execution, and tactical gold-spend resets.'
                 : 'Get direct timestamped coaching on your highest-impact fights, deaths, and macro/lane decisions using your full map state, climb trends, and matchup.'}</p>
-              {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
+              {!clip&&replay?.canOpen&&<small className="muted">No VOD recorded for this past game — AI review will grab up to 12 key frames directly from your replay without recording a full video.</small>}
+              {tools?.vision?.local===false&&tools?.vision?.ready&&<small className="muted">Cloud AI consent active: sends up to 12 selected 1280px frames (usernames omitted from prompt).</small>}
+              {tools&&!tools.vision.ready&&<div className="notice" style={{alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:10}}>
+                <span>{tools.vision.reason}</span>
+                <div className="row">
+                  {tools.vision.needsConsent&&<button className="primary" disabled={locked} onClick={async()=>{
+                    try{
+                      await api('settings',{ai:{cloudConsent:true}})
+                      await reload()
+                      await checkTools?.()
+                      report('Cloud AI frame consent enabled.')
+                    }catch(e){report(e.message)}
+                  }}>Allow selected frames (Cloud AI)</button>}
+                  <button className="secondary" onClick={()=>modal('settings')}>{tools.vision.local?'Switch to Cloud AI or Configure':'Configure AI'}</button>
+                </div>
+              </div>}
               <div className="row actions">
-                <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>{review.ai?(nonRift?'Re-run brawl recap':'Re-run AI review'):(nonRift?`Recap ${clip?.start!=null?'brawl VOD':'highlight'}`:`Review ${clip?.start!=null?'match VOD':'highlight'}`)}</button>
-                <button className="secondary" disabled={locked||!clip} onClick={async()=>{
+                <button className="primary" disabled={locked||(!clip&&!replay?.canOpen)||!tools?.vision.ready} onClick={()=>start('vision',clip&&clip.start==null?{key:video}:{})}><Sparkles size={16}/>{review.ai?(nonRift?'Re-run brawl recap':'Re-run AI review'):(!clip&&replay?.canOpen?(nonRift?'Fast AI Brawl Recap (Frames only)':'Fast AI Review (Frames only)'):(nonRift?`Recap ${clip?.start!=null?'brawl VOD':'highlight'}`:`Review ${clip?.start!=null?'match VOD':'highlight'}`))}</button>
+                <button className="secondary" disabled={locked||(!clip&&!replay?.canOpen)} onClick={async()=>{
                   setBusy(true)
                   try{
-                    const pack=await desktop.prepareWebPack(id,p.id,clip.start==null?video:undefined)
+                    const pack=await desktop.prepareWebPack(id,p.id,clip&&clip.start==null?video:undefined)
                     setWebPack(pack)
                     report('Copied match snapshot sheet to clipboard! Paste into your web chat, then click Copy prompt.')
                   }catch(e){report(e.message)}

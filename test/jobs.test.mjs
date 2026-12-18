@@ -247,3 +247,37 @@ test('pruneOldVods deletes VOD files older than the configured keep limit while 
   assert.equal(existsSync(files.NA1_3), true)
   assert.equal(db.reviews.NA1_1[1].notes, 'keep my notes')
 })
+
+test('vision job snapshots replay stills directly when no saved MP4 VOD exists for a past match', async t => {
+  let snapshotCalled = 0
+  let receivedFrames = null
+  const ai = { model: 'Gemini · gemini-2.5-flash', text: '3:30 [WRONG] Overextended.', frames: 2 }
+  const { jobs, db } = await fixture(t, {
+    snapshotStills: async args => {
+      snapshotCalled++
+      assert.equal(args.matchId, id)
+      return [
+        { time: 205, kind: 'death', buffer: Buffer.from('f1') },
+        { time: 210, kind: 'death', buffer: Buffer.from('f2') }
+      ]
+    },
+    vision: async args => {
+      receivedFrames = args.preCapturedFrames
+      return ai
+    }
+  })
+
+  const replayAnalysis = {
+    ...analysis,
+    duration: 1800,
+    patch: '16.24',
+    replay: { canOpen: true }
+  }
+  jobs.start({ kind: 'vision', id, analysis: replayAnalysis, duration: 1800, patch: '16.24' })
+  await jobs.done
+  assert.equal(jobs.state.status, 'done')
+  assert.equal(snapshotCalled, 1)
+  assert.equal(receivedFrames.length, 2)
+  assert.equal(db.cuts[id], undefined)
+  assert.deepEqual(db.reviews[id][1].ai, ai)
+})
