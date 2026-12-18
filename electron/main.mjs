@@ -3,7 +3,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createReadStream, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { copyFile, lstat, readFile, stat, writeFile } from 'node:fs/promises'
-import { Readable } from 'node:stream'
 import { defaultReplays, openStore, Library } from '../lib/library.mjs'
 import { Watcher } from '../lib/watcher.mjs'
 import { readRofl } from '../lib/rofl.mjs'
@@ -37,7 +36,7 @@ protocol.registerSchemesAsPrivileged([
   },
   {
     scheme: 'media',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true }
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true }
   }
 ])
 
@@ -316,6 +315,39 @@ function registerProtocols() {
       const { size } = await stat(media.file)
       const contentType = types[path.extname(media.file).toLowerCase()] || 'application/octet-stream'
       const rangeHeader = req.headers.get('range')
+      const makeWebStream = (opts) => {
+        const nodeStream = createReadStream(media.file, opts)
+        let closed = false
+        const cleanup = () => {
+          if (!closed) {
+            closed = true
+            nodeStream.destroy()
+          }
+        }
+        req.signal?.addEventListener('abort', cleanup, { once: true })
+        return new ReadableStream({
+          start(controller) {
+            nodeStream.on('data', chunk => {
+              if (closed) return
+              try { controller.enqueue(chunk) } catch { cleanup() }
+            })
+            nodeStream.on('end', () => {
+              if (closed) return
+              closed = true
+              try { controller.close() } catch {}
+            })
+            nodeStream.on('error', err => {
+              if (closed) return
+              closed = true
+              try { controller.error(err) } catch {}
+            })
+          },
+          cancel() {
+            cleanup()
+          }
+        })
+      }
+
       if (rangeHeader) {
         const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader)
         const start = m?.[1] ? Number(m[1]) : m?.[2] ? Math.max(size - Number(m[2]), 0) : 0
@@ -326,9 +358,7 @@ function registerProtocols() {
             headers: { 'Content-Range': `bytes */${size}` }
           })
         }
-        const stream = createReadStream(media.file, { start, end })
-        req.signal?.addEventListener('abort', () => stream.destroy(), { once: true })
-        return new Response(Readable.toWeb(stream), {
+        return new Response(makeWebStream({ start, end }), {
           status: 206,
           headers: {
             'Content-Type': contentType,
@@ -339,9 +369,7 @@ function registerProtocols() {
           }
         })
       }
-      const stream = createReadStream(media.file)
-      req.signal?.addEventListener('abort', () => stream.destroy(), { once: true })
-      return new Response(Readable.toWeb(stream), {
+      return new Response(makeWebStream(), {
         status: 200,
         headers: {
           'Content-Type': contentType,

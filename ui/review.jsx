@@ -45,44 +45,68 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const [add,showAdd]=useState(false)
   const [busy,setBusy]=useState(false)
   const [webPack,setWebPack]=useState(null)
+  const [autoPlayClip,setAutoPlayClip]=useState(false)
   const videoRef=useRef()
   const mediaBox=useRef()
+  const wasConvertingRef=useRef(false)
   const row=data.games.find(g=>g.id===id)
+  const jobForThisMatch=data.job?.id===id?data.job:null
+  const jobStatus=jobForThisMatch?.status||''
   const query='id='+encodeURIComponent(id)
   const focus=query+'&player='+game?.player.id
   const next=data.games.slice(0,data.settings.keep).find(g=>g.confirmed&&!g.reviewed&&g.id!==id)
   const locked=data.job?.status==='running'||busy
+  const findClipFor=(mediaList,moment)=>moment&&mediaList.find(c=>c.start!=null&&c.start<=moment.time&&moment.time<=c.end)
   async function load(player,reset=true) {
     const g=await api('game?'+query+(player?'&player='+player:''))
     setGame(g)
-    const targetId=reset?(g.moments.find(m=>m.kind===kind)?.id || g.moments[0].id):selected
+    let targetId=reset?(g.moments.find(m=>m.kind===kind)?.id || g.moments[0].id):selected
+    if(reset&&!kind&&g.media.length){
+      const firstWithVod=g.moments.find(m=>findClipFor(g.media,m))
+      if(firstWithVod) targetId=firstWithVod.id
+    }
     if(reset){
       select(targetId)
       setNotes(g.review.notes || '')
     }
     const targetMoment=g.moments.find(m=>m.id===targetId)||g.moments[0]
-    const matchingClip=targetMoment&&g.media.find(c=>c.start!=null&&c.start<=targetMoment.time&&targetMoment.time<c.end)
+    const matchingClip=findClipFor(g.media,targetMoment)
     if(matchingClip) play(matchingClip.key)
-    else if(reset||!g.media.some(m=>m.key===video)) play(g.media[0]?.key||'')
+    else if(g.media.some(c=>c.start==null)) play(g.media.find(c=>c.start==null).key)
+    else if(reset) play(g.media[0]?.key||'')
+    else if(!g.media.some(m=>m.key===video)) play(matchingClip?.key||g.media[0]?.key||'')
   }
-  useEffect(()=>{load().catch(e=>setError(e.message))},[id,kind])
-  useEffect(()=>{if(game)load(game.player.id,false).catch(e=>report(e.message))},[revision])
+  useEffect(()=>{setAutoPlayClip(false);load().catch(e=>setError(e.message))},[id,kind])
+  useEffect(()=>{
+    const runningNow=jobStatus==='running'&&jobForThisMatch?.kind==='autoCapture'
+    if(wasConvertingRef.current&&!runningNow) setAutoPlayClip(true)
+    wasConvertingRef.current=runningNow
+    if(game&&jobStatus!=='running'){
+      load(game.player.id,false).catch(e=>report(e.message))
+    }
+  },[revision,row?.mediaCount,jobStatus])
   if(error)return <div className="empty"><p>{error}</p><button className="secondary" onClick={()=>go('reviews')}>Back to matches</button></div>
   if(!game)return <div className="empty"><Spinner/> Preparing highlights…</div>
   const {player:p,stats,moments,review,media,demo,replay}=game
   const clip=media.find(m=>m.key===video)
   const active=moments.find(m=>m.id===selected)||moments[0]
   const activeSeconds=Math.max(1,Math.round(active.end-active.start))
-  const videoFor=m=>media.find(c=>c.start!=null&&c.start<=m.time&&m.time<c.end)
+  const videoFor=m=>findClipFor(media,m)
   const activeHasVod=!!videoFor(active)
   const converting=data.job?.status==='running'&&data.job?.kind==='autoCapture'&&data.job?.id===id
   const selectMoment=m=>{
     select(m.id)
     const found=videoFor(m)
     if(found){
+      setAutoPlayClip(true)
       play(found.key)
-      if(video===found.key&&videoRef.current)videoRef.current.currentTime=Math.max(0,m.start-found.start)
+      if(video===found.key&&videoRef.current){
+        videoRef.current.currentTime=Math.max(0,m.start-found.start)
+        videoRef.current.play?.().catch(()=>{})
+      }
       mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
+    } else if(!media.some(c=>c.start==null)){
+      play('')
     }
   }
   const edit=async (obj,player=p.id)=>{
@@ -132,8 +156,13 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     <div className="reviewLayout">
       <div>
         <section className="panel videoPanel" ref={mediaBox}>
-          {clip?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls preload="auto" playsInline ref={videoRef}
-            onLoadedMetadata={e=>{if(clip.start!=null&&clip.start<=active.time&&active.time<clip.end)e.target.currentTime=Math.max(0,active.start-clip.start)}}
+          {clip&&!converting?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls autoPlay={autoPlayClip} preload="auto" playsInline ref={videoRef}
+            onLoadedMetadata={e=>{
+              if(clip.start!=null&&clip.start<=active.time&&active.time<=clip.end){
+                e.target.currentTime=Math.max(0,active.start-clip.start)
+              }
+              if(autoPlayClip) e.target.play?.().catch(()=>{})
+            }}
             onError={()=>report('Cannot play this clip here. Use Show in folder to open the file locally.')}/>:
             converting?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
               <h2>Converting replay to MP4</h2>
@@ -158,10 +187,10 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               </>}
               {!demo&&!replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Link MP4 / WebM recording</button>}
             </div></div>}
-          {clip&&<div className="between mediaTools"><Select label="Video" icon={Film} options={media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':clock(m.start)+' – '+clock(m.end)])} value={video} change={play}/>
-            <div className="row">
+          {(clip||media.length>0)&&!converting&&<div className="between mediaTools"><Select label="Video" icon={Film} options={[...(!clip?[['','Select a converted clip ('+media.length+')']]:[]),...media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':clock(m.start)+' – '+clock(m.end)])]} value={video} change={k=>{if(k){setAutoPlayClip(true);play(k)}}}/>
+            {clip&&<div className="row">
               <button className="link" onClick={()=>desktop.showClip(id,clip.key).catch(e=>report(e.message))}><FolderOpen size={15}/>Show in folder</button>
-              <button className="link" onClick={()=>desktop.saveClip(id,clip.key).then(r=>{if(!r.canceled)report('Clip saved.')}).catch(e=>report(e.message))}><Download size={15}/>Save copy</button></div></div>}
+              <button className="link" onClick={()=>desktop.saveClip(id,clip.key).then(r=>{if(!r.canceled)report('Clip saved.')}).catch(e=>report(e.message))}><Download size={15}/>Save copy</button></div>}</div>}
           <div className="momentInfo">
             <div className="between"><h2>{active.title}</h2><b>{clock(active.start)} – {clock(active.end)}</b></div>
             <p>{active.detail}</p>

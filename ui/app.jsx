@@ -294,10 +294,22 @@ function App(){
   const [revision,bump]=useState(0)
   const [winState,setWinState]=useState({maximized:false,focused:true})
   const bodyRef=useRef()
+  const prevJobStatusRef=useRef('')
   const go=(name)=>{location.hash=name}
   const open=(g,kind='')=>go('reviews/'+g.id+(kind?'/'+kind:''))
   const [page,id,kind]=route.split('/')
-  const reload=async()=>{const d=await api('library');setData(d);return d}
+  const reload=async()=>{
+    const d=await api('library')
+    const prev=prevJobStatusRef.current
+    const curr=d?.job?.status||''
+    prevJobStatusRef.current=curr
+    if(prev==='running'&&curr&&curr!=='running'){
+      bump(v=>v+1)
+      if(d.job?.message) report(d.job.message)
+    }
+    setData(d)
+    return d
+  }
   const winAct=action=>desktop.windowAction(action).then(s=>{if(s)setWinState(s)}).catch(e=>report(e.message))
   const refresh=async()=>{
     setChecking(true)
@@ -308,7 +320,9 @@ function App(){
   useEffect(()=>{
     function update(){setRoute(location.hash.slice(1)||'home');bodyRef.current?.scrollTo(0,0)}
     window.addEventListener('hashchange',update)
-    const off=window.leagueCoach?.onUpdate?.(()=>{reload().catch(()=>{})})
+    const off=window.leagueCoach?.onUpdate?.(()=>{
+      reload().then(()=>bump(v=>v+1)).catch(()=>{})
+    })
     const offWin=desktop.onWindowState?.(s=>{if(s)setWinState(s)})
     desktop.windowAction('state').then(s=>{if(s)setWinState(s)}).catch(()=>{})
     reload().catch(e=>report(e.message))
@@ -326,8 +340,8 @@ function App(){
            s.recorder?.status!==data?.recorder?.status || s.recorder?.message!==data?.recorder?.message ||
            s.update?.status!==data?.update?.status || s.update?.progress!==data?.update?.progress ||
            (typeof s.matchCount==='number' && s.matchCount!==data?.games?.length)){
-          if(s.job&&s.job.status!=='running'&&s.job.status!==data?.job?.status){bump(v=>v+1);report(s.job.message)}
           await reload()
+          bump(v=>v+1)
         } else if(s.job?.status==='running')setData(d=>({...d,...s}))
       }catch{if(active)report('Lost connection to the League of Legends Coach backend.')}
     },data?.job?.status==='running'?1000:4500)
