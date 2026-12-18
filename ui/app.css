@@ -948,6 +948,17 @@ aside{display:grid;gap:18px;min-width:0}
 .gameRow em{margin-inline:3px;color:var(--gold-mid)}
 .gameRow small svg{margin-left:6px;color:var(--teal)}
 .matchup{gap:13px;min-width:0}
+.matchupAvatars{position:relative;display:inline-flex;align-items:center;flex:none}
+.matchupAvatars.duo{margin-right:10px}
+.oppAvatar{
+  position:absolute;
+  right:-11px;
+  bottom:-3px;
+  display:inline-flex;
+  border-radius:50%;
+  box-shadow:0 0 0 2px #040c16;
+}
+.oppAvatar .avatar{border-color:rgba(232, 64, 87, .75)}
 .matchup>span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .matchup>span:nth-child(2)>b{color:var(--gold-light)}
 

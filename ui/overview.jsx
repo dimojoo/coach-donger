@@ -139,10 +139,15 @@ function mergeHistoryWithOpgg(localGames, opgg) {
   for (const m of opggMatches) {
     if (!m?.champion) continue
     if (!['SOLORANKED', 'FLEXRANKED'].includes(String(m.queue || '').toUpperCase())) continue
-    const dup = localGames.some(g =>
-      Math.abs((g.playedAt || 0) - (m.createdAtMs || 0)) < 1_800_000 &&
-      Math.abs((g.duration || 0) - (m.duration || 0)) <= 45
-    )
+    const dup = localGames.some(g => {
+      const sameDur = Math.abs((g.duration || 0) - (m.duration || 0)) <= 45
+      const sameChamp = String(g.player?.champion || '').toLowerCase() === String(m.champion || '').toLowerCase()
+      const sameKda = g.player?.kills === m.kills && g.player?.deaths === m.deaths && g.player?.assists === m.assists
+      const nearTime = Math.abs((g.playedAt || 0) - (m.createdAtMs || 0)) < 1_800_000
+      const sameDayExact = Math.abs((g.playedAt || 0) - (m.createdAtMs || 0)) < 21_600_000 &&
+        Math.abs((g.duration || 0) - (m.duration || 0)) <= 10 && sameChamp && sameKda
+      return (nearTime && sameDur) || sameDayExact
+    })
     if (dup) continue
     out.push({
       id: 'OPGG_' + (m.id || `${m.createdAtMs}_${m.champion}`),
@@ -221,7 +226,10 @@ function HistoryList({games,open,all,page,go,modal,keep=10}) {
         return <React.Fragment key={g.id}>
           <button className={'gameRow item'+outcome+(g.opggOnly?' opggRow':'')} onClick={()=>g.opggOnly?setExpandedOpgg(isExpanded?null:g.id):open(g)}>
             <span className="matchup">
-              <Avatar id={p.champion} size={40}/>
+              <span className={'matchupAvatars'+(g.opponent?' duo':'')}>
+                <Avatar id={p.champion} size={40}/>
+                {g.opponent&&<span className="oppAvatar" title={'vs '+names(g.opponent)}><Avatar id={g.opponent} size={24}/></span>}
+              </span>
               <span><b>{names(p.champion)}</b> {g.opponent && <span className="opponent"><i>vs</i> {names(g.opponent)}</span>}
                 <small>
                   {g.confirmed?roleName[p.role] || g.queue || 'League':'Choose player'} <em>·</em> {date(g.playedAt)}
