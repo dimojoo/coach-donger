@@ -18,6 +18,17 @@ function Header({data,page,go,modal,winState,winAct}) {
   const tagLine=data?.opgg?.rankLabel && data.opgg.rankLabel!=='Unranked'
     ? data.opgg.rankLabel
     : (accountParts[1] ? '#'+accountParts[1] : 'LOCAL')
+  const latestPatch=data?.games?.[0]?.patch
+  const ddVer=/^\d+\.\d+$/.test(latestPatch||'') ? `${latestPatch}.1` : '16.24.1'
+  const iconUrls=[
+    data?.accountIconId!=null ? `https://ddragon.leagueoflegends.com/cdn/${ddVer}/img/profileicon/${data.accountIconId}.png` : '',
+    data?.accountIconId!=null && ddVer!=='16.24.1' ? `https://ddragon.leagueoflegends.com/cdn/16.24.1/img/profileicon/${data.accountIconId}.png` : '',
+    data?.opgg?.profileIconUrl || ''
+  ].filter(Boolean)
+  const iconKey=iconUrls.join('|')
+  const [iconIdx,setIconIdx]=useState(0)
+  useEffect(()=>{setIconIdx(0)},[iconKey])
+  const iconSrc=iconUrls[iconIdx] || ''
   return <header className="clientHeader" onDoubleClick={e=>{if(!e.target.closest('button'))winAct('toggleMaximize')}}>
     <div className="headerBar">
       <button className="brand" onClick={()=>go('home')} title="Coach Donger Home">
@@ -39,7 +50,9 @@ function Header({data,page,go,modal,winState,winAct}) {
           </button>
           <button className="identity" title="Summoner & Riot Sync" onClick={()=>modal('sync')}>
             <span className="summonerRing">
-              <em>{displayName[0]?.toUpperCase() || 'L'}</em>
+              {iconSrc
+                ? <img src={iconSrc} alt={displayName} onError={()=>setIconIdx(i=>i+1)}/>
+                : <em>{displayName[0]?.toUpperCase() || 'L'}</em>}
               <i className={on?(linked?'live':'idle'):''}/>
             </span>
             <span className="summonerMeta">
