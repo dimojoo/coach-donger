@@ -280,7 +280,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
       <p>Pull your live Rank, LP, Season Champion Pool, and OP Scores directly from <strong>OP.GG</strong> (no API key needed), or sync full match history from Riot.</p>
       <label>Riot ID<input {...field('riotId')} placeholder="Name#Tag"/></label>
       <div className="fieldRow"><label>Platform<select {...field('platform')}>{'NA1 EUW1 EUN1 KR JP1 OC1 BR1 LA1 LA2 RU TR1 TW2 VN2 SG2 TH2 PH2 ME1'.split(' ').map(p=><option key={p}>{p}</option>)}</select></label>
-      <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option><option value="">All queues</option></select></label></div>
+      <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option></select></label></div>
       <button type="button" className="primary wide" disabled={busy||!input.riotId.includes('#')} onClick={()=>run(async()=>{
         const prof=await desktop.refreshOpgg(input.riotId,input.platform)
         await reload()

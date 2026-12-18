@@ -138,6 +138,7 @@ function mergeHistoryWithOpgg(localGames, opgg) {
   const queueMap = { SOLORANKED: 'Ranked Solo/Duo', FLEXRANKED: 'Ranked Flex', NORMAL: 'Normal', ARAM: 'ARAM' }
   for (const m of opggMatches) {
     if (!m?.champion) continue
+    if (!['SOLORANKED', 'FLEXRANKED'].includes(String(m.queue || '').toUpperCase())) continue
     const dup = localGames.some(g =>
       Math.abs((g.playedAt || 0) - (m.createdAtMs || 0)) < 1_800_000 &&
       Math.abs((g.duration || 0) - (m.duration || 0)) <= 45
