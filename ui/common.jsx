@@ -2,7 +2,26 @@ import React, { useEffect, useRef } from 'react'
 import { ChevronDown, X, LoaderCircle } from 'lucide-react'
 import champions from '../assets/champions.json'
 
-export const names = id => champions[id]?.name || id
+function resolveChampKey(id) {
+  if (!id) return ''
+  if (champions[id]) return id
+  const rawLower = String(id).trim().toLowerCase()
+  const norm = rawLower.replace(/[\s'.&-]/g, '')
+  if (norm === 'wukong') return 'MonkeyKing'
+  if (norm.startsWith('nunu')) return 'Nunu'
+  if (norm.startsWith('renata')) return 'Renata'
+  const found = Object.keys(champions).find(k =>
+    k.toLowerCase() === norm ||
+    champions[k]?.name?.toLowerCase() === rawLower ||
+    champions[k]?.name?.replace(/[\s'.&-]/g, '').toLowerCase() === norm
+  )
+  return found || String(id).replace(/[\s'.&-]/g, '')
+}
+
+export const names = id => {
+  const key = resolveChampKey(id)
+  return champions[key]?.name || id
+}
 export const roleName = { TOP: 'Top', MIDDLE: 'Mid', JUNGLE: 'Jungle', UTILITY: 'Support', BOTTOM: 'Bot', SUPPORT: 'Support' }
 export function formatQueue(q) {
   const raw = String(q || '').trim()
@@ -46,29 +65,16 @@ export function date(time) {
 export const fmt = (n, suffix = '') => n == null ? '—' : n + suffix
 export const ratio = stats => stats.kda == null && stats.deaths === 0 ? 'Perfect' : fmt(stats.kda)
 
-const LOCAL_SPLASHES = new Set(['Riven', 'Ahri', 'DrMundo', 'Fizz', 'Kayle'])
-function resolveChampKey(id) {
-  if (!id) return ''
-  if (champions[id]) return id
-  const rawLower = String(id).trim().toLowerCase()
-  const norm = rawLower.replace(/[\s'.&]/g, '')
-  if (norm === 'wukong') return 'MonkeyKing'
-  const found = Object.keys(champions).find(k =>
-    k.toLowerCase() === norm ||
-    champions[k]?.name?.toLowerCase() === rawLower ||
-    champions[k]?.name?.replace(/[\s'.&]/g, '').toLowerCase() === norm
-  )
-  return found || String(id).replace(/[\s'.&]/g, '')
-}
 export function avatarStyle(id) {
   const key = resolveChampKey(id)
   if (!key) return {}
-  if (LOCAL_SPLASHES.has(key)) return { backgroundImage: 'url(/assets/' + key + '_0.jpg)' }
+  if (champions[key]) return { backgroundImage: 'url(/assets/splashes/' + key + '_0.jpg)' }
   return { backgroundImage: `url(https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}_0.jpg)` }
 }
 
 export function Avatar({ id, size = 38 }) {
-  const c = champions[id]
+  const key = resolveChampKey(id)
+  const c = champions[key]
   return <span className="avatar" aria-label={names(id)} style={{ width: size, height: size }}>
     {c ? <span style={{ backgroundImage: 'url(/assets/' + c.sprite + ')', backgroundPosition: -c.x + 'px ' + (-c.y) + 'px', transform: 'scale(' + (size / 48 * 1.06) + ')' }} /> : id?.[0] || '?'}
   </span>

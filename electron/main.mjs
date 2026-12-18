@@ -308,8 +308,8 @@ function registerProtocols() {
     const p = url.pathname === '/' ? '/index.html' : url.pathname
     let rel = null
     if (p === '/index.html') rel = 'dist/index.html'
-    else if (/^\/assets\/[A-Za-z0-9_-]+\.(jpg|png|svg)$/.test(p)) rel = p.slice(1)
-    else if (/^\/[A-Za-z0-9_-]+\.(js|css|woff2|woff)$/.test(p)) rel = 'dist' + p
+    else if (/^\/assets\/(?:splashes\/)?[A-Za-z0-9_-]+\.(jpg|png|svg)$/.test(p)) rel = p.slice(1)
+    else if (/^\/[A-Za-z0-9_-]+\.(js|css|woff2|woff|otf)$/.test(p)) rel = 'dist' + p
     if (!rel) return new Response('Not found', { status: 404 })
     const file = path.join(project, rel)
     try {

@@ -3,7 +3,10 @@ import {Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Check, ChevronRight,
 import {Select,Spinner,Avatar,Score,desktop,roleName,formatQueue,fmt,names,avatarStyle,date,clock,ratio} from './common'
 
 function Summary({stats,games,open,opgg,climb,modal}) {
-  const main=stats.champions[0] || opgg?.champions?.[0]
+  const opggTop=opgg?.champions?.[0]
+  const localTop=stats.champions?.[0]
+  const mostPlayed=(opggTop && (opggTop.games||0)>=(localTop?.games||0)) ? opggTop : (localTop || opggTop)
+  const main=mostPlayed || localTop || opggTop
   const rj=climb?.rankJourney
   return <section className="summary panel">
     <div className="art" style={avatarStyle(main?.champion)}></div>
@@ -43,7 +46,7 @@ function Summary({stats,games,open,opgg,climb,modal}) {
             <span className={'trailStep'+(s.current?' current':'')}><small>{s.label}</small> <b>{s.rankLabel}</b></span>
           </React.Fragment>)}
         </div>}
-        {main&&<div className="most"><span></span>Most played <b>{names(main.champion)}</b>{main.games>1?` (${main.games}g)`:''}</div>}
+        {mostPlayed&&<div className="most"><span></span>Most played <b>{names(mostPlayed.champion)}</b>{mostPlayed.games>1?` (${mostPlayed.games.toLocaleString()}g)`:''}</div>}
       </div>
     </div>
   </section>
@@ -397,7 +400,7 @@ function Champions({stats,title='Champion performance',subtitle=''}) {
       if(c.csAt10!=null) subParts.push(`${c.csAt10} @10m`)
       if(c.soloKillsPerGame!=null&&c.soloKillsPerGame>=1) subParts.push(`${c.soloKillsPerGame} soloK/g`)
       return <div key={c.champion} className="champRow">
-        <Avatar id={c.champion.replace(/[\s'.]/g,'')} size={35}/>
+        <Avatar id={c.champion} size={35}/>
         <div>
           <b>{names(c.champion)}</b>
           <small>{subParts.join(' · ')}{recDiff!=null&&Math.abs(recDiff)>=4&&<span className={recDiff>0?' green':' red'}> ({recDiff>0?'+':''}{recDiff}% recent)</span>}</small>
@@ -431,7 +434,7 @@ export function Overview({data,page,go,open,modal,refresh,checking,toggleCasual}
   return <>
     <div className="pageTitle between">
       <div className="row"><h1>{reviewing?'Match reviews':trends?'Rank climb & trends':'Overview'}</h1>
-      {!reviewing&&!!own.length&&<Select className="period" label="Game range" options={[['all','All games ('+own.length+')'],['recent','Last '+data.settings.keep+' VODs'],['year',year+' season']]} value={range} change={setRange}/>}</div>
+      {!reviewing&&!!own.length&&<Select className="period" label="Game range" options={[['all','Saved games ('+own.length+')'],['recent','Last '+data.settings.keep+' VODs'],['year',year+' saved']]} value={range} change={setRange}/>}</div>
       <div className="row actions"><button className="primary" onClick={refresh} disabled={checking}><RefreshCw size={16} className={checking?'spin':''}/>{checking?'Scanning…':'Scan League'}</button>
       <button className="secondary" onClick={()=>modal('import')}><Plus size={18}/>Import file</button></div>
     </div>
