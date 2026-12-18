@@ -1,15 +1,15 @@
 {
-  "name": "coachheimer",
-  "productName": "CoachHeimer",
+  "name": "coach-heimer",
+  "productName": "Coach Heimer",
   "private": true,
-  "version": "1.4.0",
-  "description": "CoachHeimer — Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
+  "version": "1.4.1",
+  "description": "Coach Heimer — Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
   "author": "dimojoo",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dimojoo/coachheimer.git"
+    "url": "https://github.com/dimojoo/coach-heimer.git"
   },
-  "homepage": "https://github.com/dimojoo/coachheimer",
+  "homepage": "https://github.com/dimojoo/coach-heimer",
   "type": "module",
   "main": "electron/main.mjs",
   "engines": {
@@ -41,7 +41,7 @@
   },
   "build": {
     "appId": "com.coachheimer.app",
-    "productName": "CoachHeimer",
+    "productName": "Coach Heimer",
     "asar": false,
     "compression": "maximum",
     "generateUpdatesFilesForAllChannels": true,
@@ -49,7 +49,7 @@
       {
         "provider": "github",
         "owner": "dimojoo",
-        "repo": "coachheimer"
+        "repo": "coach-heimer"
       }
     ],
     "directories": {
@@ -72,7 +72,7 @@
         }
       ],
       "icon": "assets/icon.ico",
-      "artifactName": "CoachHeimer-Setup-${version}.${ext}",
+      "artifactName": "Coach-Heimer-Setup-${version}.${ext}",
       "signAndEditExecutable": true
     },
     "nsis": {
@@ -81,8 +81,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "CoachHeimer",
-      "uninstallDisplayName": "CoachHeimer",
+      "shortcutName": "Coach Heimer",
+      "uninstallDisplayName": "Coach Heimer",
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "installerHeaderIcon": "assets/icon.ico",

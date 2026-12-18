@@ -18,9 +18,9 @@ function Header({data,page,go,modal,winState,winAct}) {
     : (accountParts[1] ? '#'+accountParts[1] : 'LOCAL')
   return <header className="clientHeader" onDoubleClick={e=>{if(!e.target.closest('button'))winAct('toggleMaximize')}}>
     <div className="headerBar">
-      <button className="brand" onClick={()=>go('home')} title="CoachHeimer Home">
+      <button className="brand" onClick={()=>go('home')} title="Coach Heimer Home">
         <span className="brandCrest"><img src="/assets/icon.png" width="32" height="32" alt=""/></span>
-        <span className="brandText"><b>COACHHEIMER</b><small>LEAGUE COACH</small></span>
+        <span className="brandText"><b>COACH HEIMER</b><small>LEAGUE COACH</small></span>
       </button>
       <nav aria-label="Primary navigation">{[['home',LayoutGrid,'Overview'],['reviews',Clapperboard,'Match Reviews'],['trends',ChartNoAxesCombined,'Climb & Trends']].map(([k,Icon,title])=>
         <button key={k} className={k===page?'active':''} onClick={()=>go(k)}><Icon size={15}/><span>{title}</span></button>)}</nav>
@@ -174,7 +174,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
         <button className={'switch '+(auto?'enabled':'')} role="switch" aria-label="Automatic downloads" aria-checked={auto} onClick={()=>setAuto(!auto)}><span/></button></div>
       <div className="config"><div><h3>Replay limit</h3><p>{data.stored} automatic downloads stored</p></div>
         <Select label="Replay limit" options={[3,5,10].map(n=>[n,n+' games'])} value={keep} change={v=>setKeep(Number(v))}/></div>
-      <p>After the limit, CoachHeimer deletes the oldest replay it downloaded. Manual saves, highlights, statistics and notes stay on disk.</p>
+      <p>After the limit, Coach Heimer deletes the oldest replay it downloaded. Manual saves, highlights, statistics and notes stay on disk.</p>
       <div className="aiBox">
         <div className="between">
           <h3><FolderOpen size={16}/>League folder &amp; config.json</h3>
@@ -257,7 +257,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
       <div className="notice"><Radio size={17}/><div><b>{data.watch.phase || 'Client status'}</b><p>{data.watch.message}</p></div></div>
       {data.errors.map(e=><p key={e}>{e}</p>)}
       <Tools tools={liveTools}/>
-      <div className="between"><button className="link muted" disabled={busy} onClick={()=>run(async()=>{await desktop.quit()})}><Power size={15}/>Quit CoachHeimer</button>
+      <div className="between"><button className="link muted" disabled={busy} onClick={()=>run(async()=>{await desktop.quit()})}><Power size={15}/>Quit Coach Heimer</button>
         <button className="primary" disabled={busy} onClick={()=>run(async()=>{
           const clearKeys=Object.entries(clearedKeys).filter(([,v])=>v).map(([k])=>k)
           await api('settings',{keep,auto,autoRecord,deleteRawRecording,installDir,updates:{feedUrl:updateFeedUrl,autoCheck:autoCheckUpdates,autoDownload:autoDownloadUpdates},ai:{provider:aiProvider,models:aiModels,customUrl,apiKeys,clearKeys}})
@@ -267,7 +267,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
           report('Settings saved.')
         })}>{busy?<Spinner/>:<Check size={15}/>} Save settings</button></div>
     </>:kind==='import'?<>
-      <p>Choose downloaded replays or Riot Match-v5 JSON. CoachHeimer reads the files directly from disk and saves the analysis.</p>
+      <p>Choose downloaded replays or Riot Match-v5 JSON. Coach Heimer reads the files directly from disk and saves the analysis.</p>
       <button type="button" className="drop" disabled={busy} onClick={pickFiles} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();dropFiles(e.dataTransfer.files)}}>
         {busy?<Spinner/>:<FileUp size={30}/>}<b>Choose files or drop them here</b><small>.rofl · .json</small>
       </button>
@@ -355,13 +355,13 @@ function App(){
           await reload()
           bump(v=>v+1)
         } else if(s.job?.status==='running')setData(d=>({...d,...s}))
-      }catch{if(active)report('Lost connection to the CoachHeimer backend.')}
+      }catch{if(active)report('Lost connection to the Coach Heimer backend.')}
     },data?.job?.status==='running'?1000:4500)
     return ()=>{active=false;clearInterval(timer)}
   },[data?.job?.status,data?.watch?.checked,stopped])
   useEffect(()=>{if(toast){const t=setTimeout(()=>report(''),5500);return ()=>clearTimeout(t)}},[toast])
   const job=data?.job
-  if(stopped) return <div className="clientShell focused"><div className="empty"><h1>CoachHeimer closed</h1><p>Reopen CoachHeimer to resume.</p></div></div>
+  if(stopped) return <div className="clientShell focused"><div className="empty"><h1>Coach Heimer closed</h1><p>Reopen Coach Heimer to resume.</p></div></div>
   return <div className={'clientShell'+(winState.maximized?' maximized':'')+(winState.focused?' focused':'')}>
     <span className="frameCorner tl" aria-hidden="true"/><span className="frameCorner tr" aria-hidden="true"/>
     <span className="frameCorner bl" aria-hidden="true"/><span className="frameCorner br" aria-hidden="true"/>
@@ -373,7 +373,7 @@ function App(){
           <Overview {...{data,page,go,open,modal,refresh,checking}}/>}
         {data&&sheet&&<Sheet key={sheet} {...{data,modal,open,reload,report,tools,checkTools}} kind={sheet} stop={()=>setStopped(true)}/>}
       </main>
-      <footer className="container">CoachHeimer is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</footer>
+      <footer className="container">Coach Heimer is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</footer>
     </div>
     {toast&&<button className="toast" role="status" onClick={()=>report('')}>{toast} <X size={16}/></button>}
   </div>

@@ -2,22 +2,22 @@
 setlocal
 cd /d "%~dp0"
 
-if exist "%~dp0installer\CoachHeimer-Setup.exe" (
-  echo Launching bundled CoachHeimer installer...
-  start "" "%~dp0installer\CoachHeimer-Setup.exe"
+if exist "%~dp0installer\Coach-Heimer-Setup.exe" (
+  echo Launching bundled Coach Heimer installer...
+  start "" "%~dp0installer\Coach-Heimer-Setup.exe"
   exit /b 0
 )
 
-echo Downloading latest prebuilt CoachHeimer installer from GitHub Releases...
-set "DEST=%TEMP%\CoachHeimer-Setup.exe"
+echo Downloading latest prebuilt Coach Heimer installer from GitHub Releases...
+set "DEST=%TEMP%\Coach-Heimer-Setup.exe"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/dimojoo/coachheimer/releases/latest';" ^
+  "$rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/dimojoo/coach-heimer/releases/latest';" ^
   "$asset = $rel.assets | Where-Object { $_.name -like '*.exe' } | Select-Object -First 1;" ^
   "if (-not $asset) { throw 'Installer asset not found on latest release.' };" ^
   "Invoke-WebRequest -Uri $asset.browser_download_url -OutFile '%DEST%';"
 if errorlevel 1 (
   echo Could not download installer automatically. Opening GitHub Releases page...
-  start "" "https://github.com/dimojoo/coachheimer/releases/latest"
+  start "" "https://github.com/dimojoo/coach-heimer/releases/latest"
   pause
   exit /b 1
 )

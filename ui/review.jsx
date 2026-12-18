@@ -22,7 +22,7 @@ function AddVideo({game,tools,close,start,checkTools,report}){
     choose({filePath,name:dropped.name})
   }
   return <Modal title="Add video" close={close}>
-    <p>CoachHeimer will cut {game.clips.length} clips totaling {clock(game.reviewSeconds)} directly from your recording on disk. Overlapping moments share a clip.</p>
+    <p>Coach Heimer will cut {game.clips.length} clips totaling {clock(game.reviewSeconds)} directly from your recording on disk. Overlapping moments share a clip.</p>
     <button type="button" className="drop" onClick={pick} onDragOver={e=>e.preventDefault()} onDrop={drop}>
       <Upload size={26}/><b>{file?.name || 'Choose a game recording'}</b><small>MP4 or WebM · reads directly from disk</small>
     </button>
@@ -298,7 +298,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>
           </div>
           {review.ai&&<div className="tip"><small>{review.ai.model} · {review.ai.frames} frames</small><p className="notes">{review.ai.text}</p></div>}
-          <p>Sample up to 12 frames from {clip?.start!=null?'the generated clips':'the selected highlight'} and evaluate them alongside your <strong>overarching OP.GG &amp; Lolalytics climb trends, recent improvements/regressions, and lane matchup context</strong>.</p>
+          <p>Sample up to 12 frames from {clip?.start!=null?'the generated clips':'the selected highlight'} and evaluate them alongside <strong>full-map 10-player game state telemetry (jungler &amp; roamer positions, gold/CS/level diffs, unspent gold, objectives), OP.GG &amp; Lolalytics climb trends, and lane matchup context</strong>.</p>
           {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
           <div className="row actions">
             <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>Review {clip?.start!=null?'clips':'highlight'}</button>

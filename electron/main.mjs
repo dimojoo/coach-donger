@@ -18,9 +18,11 @@ import { resolveLeagueInstallDir, setConfiguredLeaguePaths } from '../lib/league
 import { AppUpdater, parseFeedSpec } from '../lib/updater.mjs'
 import { buildOpggVerdicts, OpggService, pairOpggMatch, platformToOpggRegion } from '../lib/opgg.mjs'
 import { buildAiClimbBrief, buildClimbProfile, enrichMomentsWithClimb, evaluateMatchAgainstClimb } from '../lib/climb.mjs'
+import { connectClient } from '../lib/client.mjs'
+import { buildFullGameStateBrief, normalizeTimelineState } from '../lib/gamestate.mjs'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
-if (app.isPackaged) app.setName('CoachHeimer')
+if (app.isPackaged) app.setName('Coach Heimer')
 const envCandidates = app.isPackaged
   ? [path.join(path.dirname(process.execPath), '.env'), path.join(app.getPath('userData'), '.env')]
   : [path.join(project, '.env')]
@@ -57,7 +59,8 @@ const types = {
 
 const legacyDataDirs = [
   path.join(app.getPath('appData'), 'League Coach', 'data'),
-  path.join(app.getPath('appData'), 'League of Legends Coach', 'data')
+  path.join(app.getPath('appData'), 'League of Legends Coach', 'data'),
+  path.join(app.getPath('appData'), 'CoachHeimer', 'data')
 ]
 const existingLegacyData = legacyDataDirs.find(dir => existsSync(dir))
 const defaultDataDir = app.isPackaged
@@ -550,8 +553,26 @@ function registerIpc() {
     return { canceled: false, filePath, name: path.basename(filePath), size: info.size }
   })
 
+  async function ensureTimelineState(id) {
+    const match = db.matches[id]
+    if (!match || match.timelineState?.frames?.length) return match
+    try {
+      const client = await connectClient()
+      const raw = await client.fetchTimelineById(id)
+      const state = normalizeTimelineState(raw)
+      if (state) {
+        match.timelineState = state
+        save()
+      }
+    } catch {
+      // League client closed or timeline unavailable; proceed with existing match events
+    }
+    return match
+  }
+
   handle('coach:job', async ({ kind, id, player, filePath, offset, key, momentId }) => {
     const playerId = Number(player)
+    if (kind === 'vision') await ensureTimelineState(id)
     const analysis = kind === 'vision'
       ? await gameDetailWithReplay(id, playerId)
       : library.detail(id, playerId)
@@ -734,6 +755,7 @@ function registerIpc() {
 
   handle('coach:prepareWebPack', async ({ id, player, key }) => {
     if (typeof id !== 'string' || !/^[A-Z0-9]+_\d+$/.test(id)) throw new Error('Select a saved match.')
+    const match = await ensureTimelineState(id)
     const analysis = await gameDetailWithReplay(id, Number(player) || undefined)
     if (analysis.demo) throw new Error('Select a real match first.')
     const mediaList = library.mediaFor(id)
@@ -748,6 +770,7 @@ function registerIpc() {
       player: analysis.player,
       moments: analysis.moments,
       climbContext: analysis.climbBrief || '',
+      gameState: match ? times => buildFullGameStateBrief(match, analysis.player.id, times) : '',
       folder: path.join(root, 'web-packs'),
       matchId: id
     })
@@ -821,7 +844,7 @@ function createWindow() {
     show: !smoke,
     frame: false,
     thickFrame: true,
-    title: 'CoachHeimer',
+    title: 'Coach Heimer',
     icon: existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#010a13',
     autoHideMenuBar: true,
