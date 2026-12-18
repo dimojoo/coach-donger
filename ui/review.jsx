@@ -8,7 +8,7 @@ const DD_FALLBACK='16.24.1'
 const itemUrl=(id,ver)=>`https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${id}.png`
 const fmtK=n=>n==null?'—':n>=1000?(n/1000).toFixed(1)+'k':String(Math.round(n))
 
-function Scoreboard({game,player,demo,onSelectPlayer}) {
+function Scoreboard({game,player,ownPlayerId,demo,onSelectPlayer}) {
   const parts=Array.isArray(game.participants)?game.participants:[]
   if(!parts.length) return null
   const ddVer=/^\d+\.\d+$/.test(game.patch||'') ? `${game.patch}.1` : DD_FALLBACK
@@ -58,7 +58,8 @@ function Scoreboard({game,player,demo,onSelectPlayer}) {
             <span>Vision</span>
           </div>
           {team.rows.map(r=>{
-            const isMe=r.id===player.id
+            const isViewing=r.id===player.id
+            const isMe=r.id===(ownPlayerId || player.id)
             const kda=r.deaths>0?((r.kills+r.assists)/r.deaths).toFixed(2):(r.kills!=null?'Perfect':'—')
             const kp=tKills>0&&r.kills!=null&&r.assists!=null?Math.round(100*(r.kills+r.assists)/tKills):null
             const csMin=r.cs!=null?(r.cs/durationMin).toFixed(1):null
@@ -66,14 +67,14 @@ function Scoreboard({game,player,demo,onSelectPlayer}) {
             const items=Array.isArray(r.items)?r.items:[0,0,0,0,0,0,0]
             const core=items.slice(0,6)
             const trinket=items[6]||0
-            return <button key={r.id} type="button" className={'sbRow sbPlayer'+(isMe?' me':'')} onClick={()=>onSelectPlayer(r.id)}>
+            return <button key={r.id} type="button" className={'sbRow sbPlayer'+(isViewing?' me':'')} onClick={()=>onSelectPlayer(r.id)}>
               <span className="sbChamp">
                 <span className="sbPortrait">
                   <Avatar id={r.champion} size={34}/>
                   {r.level!=null&&<em className="sbLvl">{r.level}</em>}
                 </span>
                 <span className="sbIdent">
-                  <b>{names(r.champion)} {isMe&&<span className="sbYou">YOU</span>}</b>
+                  <b>{names(r.champion)} {isMe&&<span className="sbYou">YOU</span>}{isViewing&&!isMe&&<span className="sbYou">POV</span>}</b>
                   <small>{roleName[r.role] || 'Flex'}{r.name?` · ${r.name.split('#')[0]}`:''}</small>
                 </span>
               </span>
@@ -328,7 +329,8 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
         <span>{fmt(stats.kp,'%')}<small>Kill part.</small></span><span>{fmt(p.vision)}<small>Vision</small></span></div>
     </div>
     <div className="between subline"><span>{id} · {game.hasTimeline?(game.source==='replay'?'Replay timeline':'Event timeline'):'Stats only'}</span>
-      <div className="row"><Select label="Player" options={game.participants.map(p=>[p.id,names(p.champion)+' · '+p.name])} value={p.id} change={v=>demo?load(Number(v)):edit({focus:true},Number(v))}/>
+      <div className="row"><Select label="Player" options={game.participants.map(x=>[x.id,names(x.champion)+' · '+x.name])} value={p.id} change={v=>load(Number(v))}/>
+      {!demo&&row?.player?.id&&p.id!==row.player.id&&<button className="link" onClick={()=>load(row.player.id)}>Back to my POV ({names(row.player.champion)})</button>}
       {!demo&&!row?.confirmed&&<button className="link" onClick={()=>edit({focus:true})}>Confirm player</button>}</div></div>
     <div className="reviewLayout">
       <div>
@@ -553,7 +555,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
         </section>}
       </aside>
     </div>
-    <Scoreboard game={game} player={p} demo={demo} onSelectPlayer={pid=>demo?load(pid):edit({focus:true},pid)}/>
+    <Scoreboard game={game} player={p} ownPlayerId={row?.player?.id || p.id} demo={demo} onSelectPlayer={pid=>load(pid)}/>
     {add&&<AddVideo game={game} tools={tools} close={()=>showAdd(false)} start={start} checkTools={checkTools} report={report}/>}
   </>
 }
