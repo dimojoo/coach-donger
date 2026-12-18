@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { prepareReviewPack, reviewVision, visionStatus } from '../lib/vision.mjs'
+import { humanizeAiText, prepareReviewPack, reviewVision, visionStatus } from '../lib/vision.mjs'
 
 const model = 'gemma3:4b'
 const local = { name: model, model, size: 3400000000 }
@@ -355,4 +355,26 @@ test('reviewVision scales seek positions when actual MP4 clip duration is shorte
   assert.ok(Math.abs(io.frames[0].position - 14.4) < 0.05)
   assert.ok(Math.abs(io.frames[1].position - 19.2) < 0.05)
   assert.ok(Math.abs(io.frames[2].position - 24.0) < 0.05)
+})
+
+test('humanizeAiText removes frame and telemetry jargon and prompt instructs human coaching voice', async t => {
+  const sample = '3:25 [WRONG] Pre-10 lane death: Frames 04–06 again show bot lane rather than top, and In Frame 07 you see the bounce; using the 3:26 full-map telemetry and the replay stills, fix your wave.'
+  const clean = humanizeAiText(sample)
+  assert.doesNotMatch(clean, /\bFrames?\s*0?\d/i)
+  assert.doesNotMatch(clean, /\btelemetry\b/i)
+  assert.doesNotMatch(clean, /\breplay stills\b/i)
+  assert.match(clean, /These moments again show bot lane/)
+  assert.match(clean, /At this timestamp you see the bounce/)
+  assert.match(clean, /full-map state/)
+
+  const calls = mockOllama(t)
+  const io = mockMedia(300)
+  await reviewVision({
+    sources: [{ file: 'match.mp4', start: 0, end: 300 }],
+    moments: [{ kind: 'opening', time: 0, end: 300 }],
+    player: { champion: 'Riven', role: 'TOP' }
+  }, io)
+  const sentPrompt = calls.at(-1).body.messages[0].content
+  assert.match(sentPrompt, /HUMAN COACHING VOICE \(STRICT\)/)
+  assert.match(sentPrompt, /NEVER mention "Frame 04", "Frames 04–06"/)
 })

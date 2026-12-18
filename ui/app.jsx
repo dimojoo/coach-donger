@@ -89,7 +89,7 @@ function Tools({tools}) {
     : ''
   return <div className="toolInfo">
     <h3><Sparkles size={16}/> {title}</h3>
-    <p>{v.ready?'Ready to sample up to 12 frames per review.':(v.reason || 'Not ready.')+extra}</p>
+    <p>{v.ready?'Ready to review your match VOD and key timestamps.':(v.reason || 'Not ready.')+extra}</p>
     <h3><Clapperboard size={16}/> Replay capture</h3><p>{tools.capture.ready?'League has an open replay.':tools.capture.reason}</p>
   </div>
 }

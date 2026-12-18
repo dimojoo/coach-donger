@@ -132,8 +132,24 @@ function highlightInlineTimes(text, onJump) {
   })
 }
 
+function humanizeAiReviewText(raw) {
+  if (typeof raw !== 'string') return ''
+  return raw
+    .replace(/\bIn\s+(?:Frames|Panels)\s*#?\d{1,2}\s*(?:[–—-]|to|and|through)\s*#?\d{1,2}\b/gi, 'At these timestamps')
+    .replace(/\b(?:Frames|Panels)\s*#?\d{1,2}\s*(?:[–—-]|to|and|through)\s*#?\d{1,2}\b/gi, 'These moments')
+    .replace(/\bIn\s+(?:Frame|Panel)\s*#?\d{1,2}\b/gi, 'At this timestamp')
+    .replace(/\b(?:Frame|Panel)\s*#?\d{1,2}\b/gi, 'This moment')
+    .replace(/\bframe-\d{1,2}\.jpe?g\b/gi, 'the VOD')
+    .replace(/\b(?:the\s+)?replay\s+stills\b/gi, 'the VOD')
+    .replace(/\b(?:these|the)\s+stills\b/gi, 'the VOD')
+    .replace(/\bpre-lane\s+frames\b/gi, 'pre-lane moments')
+    .replace(/\b(?:omniscient\s+full-map|omniscient|full-map)\s+telemetry\b/gi, 'full-map state')
+    .replace(/\btelemetry\b/gi, 'map state')
+    .trim()
+}
+
 function parseAiVerdicts(text) {
-  const blocks = String(text || '').trim().split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean)
+  const blocks = humanizeAiReviewText(text).split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean)
   return blocks.map((block, i) => {
     const m = /^(?:\*\*)?(\d{1,2}:\d{2})(?:\*\*)?\s+\[(RIGHT|WRONG)\]\s*([\s\S]+)$/i.exec(block)
     if (!m) {
@@ -562,13 +578,13 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               try{
                 const pack=await desktop.prepareWebPack(id,p.id,clip.start==null?video:undefined)
                 setWebPack(pack)
-                report(`Copied ${pack.frames}-frame contact sheet to clipboard! Paste into your web chat, then click Copy prompt.`)
+                report('Copied match snapshot sheet to clipboard! Paste into your web chat, then click Copy prompt.')
               }catch(e){report(e.message)}
               finally{setBusy(false)}
             }}><ClipboardCopy size={16}/>Copy for Web Chat</button>
           </div>
           {webPack&&<div className="tip">
-            <small>Web subscription pack ready ({webPack.frames} frames) — paste into ChatGPT, Claude, or Gemini web:</small>
+            <small>Web chat snapshot pack ready — paste into ChatGPT, Claude, or Gemini web:</small>
             <div className="row actions">
               <button className="link" onClick={()=>desktop.copyWebPack(id,'image').then(()=>report('Contact sheet image copied to clipboard.')).catch(e=>report(e.message))}><Image size={15}/>1. Copy image</button>
               <button className="link" onClick={()=>desktop.copyWebPack(id,'prompt',webPack.prompt).then(()=>report('Coaching prompt copied to clipboard.')).catch(e=>report(e.message))}><Copy size={15}/>2. Copy prompt</button>
