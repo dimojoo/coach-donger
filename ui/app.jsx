@@ -282,7 +282,25 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
     </>:<>
       <p>Sync your live Rank, LP, and match history from <strong>OP.GG</strong> (free, no key needed), or pull older games from Riot.</p>
       <label>Riot ID<input {...field('riotId')} placeholder="Name#Tag"/></label>
-      <div className="fieldRow"><label>Platform<select {...field('platform')}>{'NA1 EUW1 EUN1 KR JP1 OC1 BR1 LA1 LA2 RU TR1 TW2 VN2 SG2 TH2 PH2 ME1'.split(' ').map(p=><option key={p}>{p}</option>)}</select></label>
+      <div className="fieldRow"><label>Region<select {...field('platform')}>{[
+        ['NA1','North America'],
+        ['EUW1','Europe West'],
+        ['EUN1','Europe Nordic & East'],
+        ['KR','Korea'],
+        ['JP1','Japan'],
+        ['OC1','Oceania'],
+        ['BR1','Brazil'],
+        ['LA1','Latin America North'],
+        ['LA2','Latin America South'],
+        ['TR1','Turkey'],
+        ['RU','Russia'],
+        ['ME1','Middle East'],
+        ['SG2','Singapore'],
+        ['TW2','Taiwan'],
+        ['VN2','Vietnam'],
+        ['TH2','Thailand'],
+        ['PH2','Philippines']
+      ].map(([code,name])=><option key={code} value={code}>{name}</option>)}</select></label>
       <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option></select></label></div>
       <button type="button" className="primary wide" disabled={busy||!input.riotId.includes('#')} onClick={()=>run(async()=>{
         const prof=await desktop.refreshOpgg(input.riotId,input.platform)
