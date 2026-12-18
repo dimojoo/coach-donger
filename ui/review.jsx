@@ -3,6 +3,118 @@ import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Coins,Compa
 import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,avatarStyle} from './common'
 
 const kinds={opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
+const roleRank={TOP:0,JUNGLE:1,MIDDLE:2,BOTTOM:3,UTILITY:4,SUPPORT:4}
+const DD_FALLBACK='16.24.1'
+const itemUrl=(id,ver)=>`https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${id}.png`
+const fmtK=n=>n==null?'—':n>=1000?(n/1000).toFixed(1)+'k':String(Math.round(n))
+
+function Scoreboard({game,player,demo,onSelectPlayer}) {
+  const parts=Array.isArray(game.participants)?game.participants:[]
+  if(!parts.length) return null
+  const ddVer=/^\d+\.\d+$/.test(game.patch||'') ? `${game.patch}.1` : DD_FALLBACK
+  const durationMin=Math.max(1,(game.duration||1800)/60)
+  const maxDmg=Math.max(1,...parts.map(x=>x.damage||0))
+  const sortTeam=list=>[...list].sort((a,b)=>(roleRank[a.role]??9)-(roleRank[b.role]??9)||a.id-b.id)
+  const blue=sortTeam(parts.filter(x=>x.team===100))
+  const red=sortTeam(parts.filter(x=>x.team===200))
+  const teams=[
+    {id:100,label:'Blue Team',cls:'blue',rows:blue},
+    {id:200,label:'Red Team',cls:'red',rows:red}
+  ].filter(t=>t.rows.length)
+
+  return <section className="panel scoreboard">
+    <div className="panelHead between">
+      <h2><Users size={18}/>Match Scoreboard</h2>
+      <small>Click any player to switch perspective · Patch {game.patch || 'Live'}</small>
+    </div>
+    <div className="sbTeams">
+      {teams.map(team=>{
+        const won=team.rows.some(r=>r.win===true)
+        const lost=team.rows.some(r=>r.win===false)
+        const tKills=team.rows.reduce((s,r)=>s+(r.kills||0),0)
+        const tDeaths=team.rows.reduce((s,r)=>s+(r.deaths||0),0)
+        const tAssists=team.rows.reduce((s,r)=>s+(r.assists||0),0)
+        const tGold=team.rows.reduce((s,r)=>s+(r.gold||0),0)
+        const tDmg=team.rows.reduce((s,r)=>s+(r.damage||0),0)
+        return <div key={team.id} className={'sbTeam '+team.cls}>
+          <div className="sbTeamHead between">
+            <div className="row" style={{gap:10}}>
+              <b className={won?'green':lost?'red':''}>{won?'Victory':lost?'Defeat':team.label}</b>
+              <span className="sbSide">{team.label}</span>
+            </div>
+            <div className="row sbTeamTotals">
+              <span><strong>{tKills}</strong> / {tDeaths} / {tAssists}</span>
+              <span>{fmtK(tGold)} gold</span>
+              <span>{fmtK(tDmg)} dmg</span>
+            </div>
+          </div>
+          <div className="sbRow sbCols">
+            <span>Champion</span>
+            <span>Items</span>
+            <span>K / D / A</span>
+            <span>Damage</span>
+            <span>CS</span>
+            <span>Gold</span>
+            <span>Vision</span>
+          </div>
+          {team.rows.map(r=>{
+            const isMe=r.id===player.id
+            const kda=r.deaths>0?((r.kills+r.assists)/r.deaths).toFixed(2):(r.kills!=null?'Perfect':'—')
+            const kp=tKills>0&&r.kills!=null&&r.assists!=null?Math.round(100*(r.kills+r.assists)/tKills):null
+            const csMin=r.cs!=null?(r.cs/durationMin).toFixed(1):null
+            const dmgPct=Math.max(2,Math.round(100*(r.damage||0)/maxDmg))
+            const items=Array.isArray(r.items)?r.items:[0,0,0,0,0,0,0]
+            const core=items.slice(0,6)
+            const trinket=items[6]||0
+            return <button key={r.id} type="button" className={'sbRow sbPlayer'+(isMe?' me':'')} onClick={()=>onSelectPlayer(r.id)}>
+              <span className="sbChamp">
+                <span className="sbPortrait">
+                  <Avatar id={r.champion} size={34}/>
+                  {r.level!=null&&<em className="sbLvl">{r.level}</em>}
+                </span>
+                <span className="sbIdent">
+                  <b>{names(r.champion)} {isMe&&<span className="sbYou">YOU</span>}</b>
+                  <small>{roleName[r.role] || 'Flex'}{r.name?` · ${r.name.split('#')[0]}`:''}</small>
+                </span>
+              </span>
+              <span className="sbItems">
+                {core.map((itemId,idx)=>itemId>0
+                  ? <img key={idx} className="sbItem" src={itemUrl(itemId,ddVer)} alt="" loading="lazy"
+                      onError={e=>{if(!e.currentTarget.dataset.fb){e.currentTarget.dataset.fb='1';e.currentTarget.src=itemUrl(itemId,DD_FALLBACK)}else{e.currentTarget.style.visibility='hidden'}}}/>
+                  : <span key={idx} className="sbItem empty"/>)}
+                {trinket>0
+                  ? <img className="sbItem trinket" src={itemUrl(trinket,ddVer)} alt="" loading="lazy"
+                      onError={e=>{if(!e.currentTarget.dataset.fb){e.currentTarget.dataset.fb='1';e.currentTarget.src=itemUrl(trinket,DD_FALLBACK)}else{e.currentTarget.style.visibility='hidden'}}}/>
+                  : <span className="sbItem trinket empty"/>}
+              </span>
+              <span className="sbKda">
+                <Score p={r}/>
+                <small>{kda} KDA{kp!=null?` · ${kp}%`:''}</small>
+              </span>
+              <span className="sbDmg">
+                <b>{fmtK(r.damage)}</b>
+                <span className="sbDmgTrack"><span className="sbDmgFill" style={{width:dmgPct+'%'}}/></span>
+              </span>
+              <span className="sbNum">
+                <b>{fmt(r.cs)}</b>
+                <small>{csMin!=null?csMin+'/m':'—'}</small>
+              </span>
+              <span className="sbNum">
+                <b>{fmtK(r.gold)}</b>
+                <small>{r.gold!=null?Math.round(r.gold/durationMin)+'/m':'—'}</small>
+              </span>
+              <span className="sbNum">
+                <b>{fmt(r.vision)}</b>
+                <small>{r.wardsPlaced!=null?`${r.wardsPlaced}w${r.wardsKilled!=null?' / '+r.wardsKilled+'k':''}`:'vision'}</small>
+              </span>
+            </button>
+          })}
+        </div>
+      })}
+    </div>
+  </section>
+}
+
 function AddVideo({game,tools,close,start,checkTools,report}){
   const [file,choose]=useState(null)
   const [offset,shift]=useState(0)
@@ -364,6 +476,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
         </section>}
       </aside>
     </div>
+    <Scoreboard game={game} player={p} demo={demo} onSelectPlayer={pid=>demo?load(pid):edit({focus:true},pid)}/>
     {add&&<AddVideo game={game} tools={tools} close={()=>showAdd(false)} start={start} checkTools={checkTools} report={report}/>}
   </>
 }

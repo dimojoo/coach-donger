@@ -1391,3 +1391,106 @@ video,.placeholder{background-color:#01060c;width:100%;aspect-ratio:16/9;display
   .matchTop{flex-wrap:wrap}
   .most{display:none}
 }
+
+/* ================================================================
+   POST-GAME 10-PLAYER SCOREBOARD
+   ================================================================ */
+.scoreboard{margin-top:20px}
+.sbTeams{display:grid;gap:14px;padding:14px 18px 18px}
+.sbTeam{border:1px solid #1e2d3f;background:rgba(4, 11, 20, .78)}
+.sbTeam.blue{border-top:2px solid var(--teal)}
+.sbTeam.red{border-top:2px solid var(--red)}
+.sbTeamHead{
+  padding:9px 14px;
+  background:rgba(7, 17, 30, .92);
+  border-bottom:1px solid #1b2838;
+  font-size:12px;
+}
+.sbTeamHead b{font-family:var(--heading);letter-spacing:.08em;text-transform:uppercase;font-size:12px}
+.sbSide{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em}
+.sbTeamTotals{gap:16px;font-size:12px;color:var(--gold-pale)}
+.sbTeamTotals strong{color:var(--gold-light)}
+.sbRow{
+  display:grid;
+  grid-template-columns:minmax(165px,1.7fr) 196px minmax(105px,1fr) minmax(95px,.95fr) 64px 68px 72px;
+  align-items:center;
+  gap:10px;
+  padding:0 14px;
+  width:100%;
+  text-align:left;
+}
+.sbCols{
+  height:28px;
+  font-family:var(--heading);
+  font-size:10px;
+  font-weight:700;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  color:var(--muted);
+  background:#040c16;
+  border-bottom:1px solid #182535;
+}
+.sbPlayer{
+  height:52px;
+  border-bottom:1px solid #132030;
+  border-left:3px solid transparent;
+  font-size:12.5px;
+}
+.sbPlayer:last-child{border-bottom:0}
+.sbPlayer:hover{background:rgba(200, 155, 60, .09)}
+.sbPlayer.me{
+  border-left-color:var(--gold);
+  background:linear-gradient(90deg, rgba(200, 155, 60, .14) 0%, rgba(10, 50, 66, .16) 55%, transparent 100%);
+}
+.sbChamp{display:flex;align-items:center;gap:10px;min-width:0}
+.sbPortrait{position:relative;flex:none}
+.sbLvl{
+  position:absolute;
+  right:-3px;
+  bottom:-2px;
+  min-width:16px;
+  height:16px;
+  padding:0 3px;
+  display:grid;
+  place-items:center;
+  font-size:9.5px;
+  font-weight:700;
+  color:var(--gold-light);
+  background:#040c16;
+  border:1px solid var(--gold-mid);
+  line-height:1;
+}
+.sbIdent{min-width:0;display:flex;flex-direction:column}
+.sbIdent b{color:var(--gold-light);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.sbIdent small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sbYou{
+  font-family:var(--heading);
+  font-size:9px;
+  letter-spacing:.08em;
+  color:var(--gold);
+  padding:1px 5px;
+  border:1px solid rgba(200,155,60,.45);
+  background:rgba(200,155,60,.12);
+}
+.sbItems{display:flex;align-items:center;gap:3px}
+.sbItem{
+  width:24px;
+  height:24px;
+  display:block;
+  border:1px solid #3c2f16;
+  background:#060f1b;
+  object-fit:cover;
+}
+.sbItem.empty{border-color:#182433;background:rgba(4, 11, 20, .7)}
+.sbItem.trinket{margin-left:5px;border-radius:50%;border-color:#463714}
+.sbKda,.sbDmg,.sbNum{display:flex;flex-direction:column;gap:2px}
+.sbKda small,.sbNum small{font-size:10.5px;color:var(--muted)}
+.sbDmg b,.sbNum b{font-size:12px;color:var(--gold-light)}
+.sbDmgTrack{width:100%;height:5px;background:#101d2e;border:1px solid #1d2e42;overflow:hidden}
+.sbDmgFill{display:block;height:100%;background:linear-gradient(90deg, var(--teal-dark), var(--teal))}
+.sbTeam.red .sbDmgFill{background:linear-gradient(90deg, #7d1f2e, var(--red))}
+
+@media (max-width:960px){
+  .sbRow{grid-template-columns:minmax(140px,1.5fr) 186px 96px 80px 54px}
+  .sbRow>:nth-child(6),.sbRow>:nth-child(7){display:none}
+}
