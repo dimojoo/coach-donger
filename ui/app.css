@@ -185,7 +185,7 @@ p strong{color:var(--gold-light)}
   align-items:stretch;
   height:72px;
   padding:0 12px 0 18px;
-  gap:clamp(14px, 2.8vw, 38px);
+  gap:clamp(10px, 1.8vw, 24px);
 }
 .headerBar button{
   -webkit-app-region:no-drag;
@@ -254,14 +254,15 @@ nav{
 }
 nav button{
   position:relative;
-  padding:0 18px;
+  padding:0 14px;
   font-family:var(--heading);
-  font-size:12.5px;
+  font-size:12px;
   font-weight:700;
-  letter-spacing:.12em;
+  letter-spacing:.1em;
   text-transform:uppercase;
   color:var(--gold-pale);
   border-bottom:2px solid transparent;
+  white-space:nowrap;
 }
 nav button svg{color:var(--gold-mid);transition:color .16s ease}
 nav button:hover{
@@ -321,6 +322,7 @@ nav button.active::after{
   color:var(--gold-pale);
   background:rgba(9, 20, 40, .85);
   border:1px solid #3a2f1a;
+  white-space:nowrap;
 }
 .recPill{
   height:28px;
@@ -445,6 +447,7 @@ nav button.active::after{
   font-size:10.5px;
   color:var(--muted);
   letter-spacing:.04em;
+  white-space:nowrap;
 }
 
 /* Native-style League Client Top-Right Window Controls */
@@ -800,7 +803,9 @@ select,option{background:#091428;color:var(--gold-light)}
 }
 .metrics small{color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
 
-.run{gap:16px;font-size:12.5px}
+.run{gap:12px 16px;font-size:12.5px}
+.summaryFooter{flex-wrap:wrap;align-items:center}
+.runGroup{display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap}
 .run b{font-family:var(--heading);font-weight:700;letter-spacing:.06em;word-spacing:5px;white-space:nowrap}
 .streak{gap:5px}
 .streak button{
@@ -818,17 +823,17 @@ select,option{background:#091428;color:var(--gold-light)}
 .streak .lost{background:rgba(45, 18, 26, .9);color:var(--red);border-color:rgba(232, 64, 87, .42)}
 .streak button:hover{border-color:var(--gold-light);transform:translateY(-1px)}
 .most{
-  position:absolute;
-  bottom:18px;
-  right:22px;
-  display:flex;
+  margin-left:auto;
+  flex-shrink:0;
+  display:inline-flex;
   align-items:center;
   gap:8px;
   padding:5px 12px;
-  background:rgba(1, 10, 19, .76);
-  border:1px solid rgba(200, 155, 60, .38);
+  background:rgba(1, 10, 19, .78);
+  border:1px solid rgba(200, 155, 60, .42);
   font-size:11.5px;
   color:var(--gold-pale);
+  white-space:nowrap;
 }
 .most b{color:var(--gold-light);font-family:var(--heading);letter-spacing:.06em;text-transform:uppercase}
 .most span{width:6px;height:6px;background:var(--gold);transform:rotate(45deg)}
@@ -846,7 +851,25 @@ select,option{background:#091428;color:var(--gold-light)}
 .dashboard.trends{grid-template-columns:1fr 1fr}
 .full{display:block}
 aside{display:grid;gap:18px;min-width:0}
-.panelHead{min-height:64px;padding:0 22px;border-bottom:1px solid #1c2a3a}
+.panelHead{min-height:64px;padding:10px 22px;border-bottom:1px solid #1c2a3a;flex-wrap:wrap}
+.historyControls{gap:8px;flex-wrap:wrap}
+.vodTag{
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  margin-left:7px;
+  padding:1px 6px;
+  font-size:10px;
+  font-weight:650;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  vertical-align:middle;
+  border:1px solid transparent;
+}
+.vodTag svg{margin-left:0!important;color:inherit!important}
+.vodTag.ready{color:var(--teal);background:rgba(10, 50, 60, .7);border-color:rgba(10, 200, 185, .42)}
+.vodTag.replay{color:var(--gold-pale);background:rgba(46, 36, 16, .65);border-color:rgba(200, 155, 60, .4)}
+.vodTag.pending{color:var(--muted);background:rgba(18, 32, 51, .65);border-color:#26384d}
 .count{
   font:700 11px 'Inter Variable',sans-serif;
   color:var(--gold-light);

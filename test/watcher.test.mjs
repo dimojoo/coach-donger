@@ -237,3 +237,29 @@ test('offline scan expires stale requests without claiming a late manual save or
   assert.equal(await readFile(f.file(1), 'utf8'), 'manual')
   assert.deepEqual(f.calls, [])
 })
+
+test('backfills older match history summaries while keeping replay downloads capped to latest keep games', async t => {
+  const f = await fixture(t)
+  const older = Array.from({ length: 15 }, (_, i) => game(20 - i))
+  f.snapshot.games = older.slice(0, 10)
+  const fetched = []
+  const downloaded = []
+  f.watcher.connect = async () => ({
+    snapshot: async () => f.snapshot,
+    fetchHistory: async () => older,
+    fetchGame: async id => {
+      fetched.push(id)
+      return { id, playedAt: f.now, duration: 1800, queue: 'Ranked Solo/Duo', participants: [], hasTimeline: false, events: [], dated: true }
+    },
+    download: async id => {
+      downloaded.push(id)
+      return { state: 'requested' }
+    }
+  })
+  await f.watcher.tick()
+  // All 10 recent + up to 5 older games (within 8/tick cap) backfilled into db.matches
+  assert.equal(Object.keys(f.db.matches).length, 15)
+  assert.ok(f.db.matches.NA1_6)
+  // Replay download only requested for the top recent game (never older than top 10)
+  assert.deepEqual(downloaded, ['NA1_20'])
+})

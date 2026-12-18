@@ -297,7 +297,11 @@ test('subscription CLI providers stage isolated frames, pass read-only flags and
   const agy = await reviewVision({ sources, config: { provider: 'agy-cli', model: 'gemini-4-neon-high' } }, cliIo)
   assert.equal(agy.model, 'Antigravity · gemini-4-neon-high')
   assert.ok(runs[2].args.includes('--mode'))
+  assert.ok(runs[2].args.includes('auto'))
   assert.ok(runs[2].args.includes('gemini-4-neon-high'))
+  assert.ok(runs[2].args.includes('--dangerously-skip-permissions'))
+  assert.match(runs[2].args.at(-1), /frame-01\.jpg/)
+  assert.equal(runs[2].stdin, '')
 
   const quotaIo = {
     ...mockMedia(4),
@@ -334,4 +338,21 @@ test('prepareReviewPack creates a contact sheet and panel-mapped web chat prompt
   assert.match(pack.prompt, /Panel 1:/)
   assert.match(pack.prompt, /2x2 contact sheet/)
   assert.match(pack.prompt, /Platinum III/)
+})
+
+test('reviewVision scales seek positions when actual MP4 clip duration is shorter than game-clock span', async t => {
+  const calls = mockOllama(t)
+  const io = mockMedia(48)
+  const result = await reviewVision({
+    sources: [{ file: 'opening-sped-up.mp4', start: 0, end: 300 }],
+    moments: [{ kind: 'opening', time: 0, end: 300 }],
+    player: { champion: 'Riven', role: 'TOP' }
+  }, io)
+  assert.equal(result.frames, 3)
+  assert.equal(calls.at(-1).path, '/api/chat')
+  // Original positions 90, 120, 150 out of 300s span scale proportionally into 48s clip
+  assert.ok(io.frames.every(f => f.position >= 0 && f.position <= 47.75))
+  assert.ok(Math.abs(io.frames[0].position - 14.4) < 0.05)
+  assert.ok(Math.abs(io.frames[1].position - 19.2) < 0.05)
+  assert.ok(Math.abs(io.frames[2].position - 24.0) < 0.05)
 })

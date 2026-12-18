@@ -29,23 +29,23 @@ function Summary({stats,games,open,opgg,climb,modal}) {
         ].map(([value,name])=>
           <div key={name}><strong>{value}</strong><small>{name}</small></div>)}
       </div>
-      <div className="run" style={{flexWrap:'wrap',rowGap:10}}>
-        {!!games.length&&<>
+      <div className="run summaryFooter">
+        {!!games.length&&<div className="runGroup">
           <b><span className="green">{stats.wins}W</span> <span className="red">{stats.losses}L</span></b>
           <div className="streak">{games.slice(0,10).reverse().map(g=>
             <button key={g.id} title={names(g.player.champion)+' · '+date(g.playedAt)+' · '+clock(g.duration)}
               onClick={()=>open(g)} className={g.player.win?'won':'lost'}>{g.player.win==null?'–':g.player.win?'W':'L'}</button>)}</div>
-          {games.length>10 && <small>Latest 10 VODs</small>}
-        </>}
+          {games.length>10 && <small>Latest 10</small>}
+        </div>}
         {rj?.seasonSteps?.length>1&&<div className="seasonTrail" aria-label="Multi-season rank progression">
           {rj.seasonSteps.map((s,i)=><React.Fragment key={s.key}>
             {i>0&&<span className="trailArrow">→</span>}
             <span className={'trailStep'+(s.current?' current':'')}><small>{s.label}</small> <b>{s.rankLabel}</b></span>
           </React.Fragment>)}
         </div>}
+        {main&&<div className="most"><span></span>Most played <b>{names(main.champion)}</b>{main.games>1?` (${main.games}g)`:''}</div>}
       </div>
     </div>
-    {main&&<div className="most"><span></span>Most played <b>{names(main.champion)}</b>{main.games>1?` (${main.games}g)`:''}</div>}
   </section>
 }
 
@@ -130,26 +130,51 @@ function ClimbRoadmap({climb,opgg,open,modal,compact=false}) {
   </section>
 }
 
-function HistoryList({games,open,all,page,go}) {
+function HistoryList({games,open,all,page,go,keep=10}) {
   const [filter,setFilter]=useState('all')
-  const [limit,setLimit]=useState(10)
+  const [showCount,setShowCount]=useState(all?'20':'10')
   const rows=games.filter(g=>filter==='all'||filter==='win'&&g.player.win||filter==='loss'&&g.player.win===false||
-    filter==='todo'&&!g.reviewed||filter==='done'&&g.reviewed||filter==='video'&&g.mediaCount)
+    filter==='todo'&&!g.reviewed||filter==='done'&&g.reviewed||filter==='video'&&(g.mediaCount||g.available))
+  const limit=showCount==='all'?rows.length:Number(showCount)
+  const visible=rows.slice(0,limit)
+  const showOptions=[
+    ['10','Show 10'],
+    ['20','Show 20'],
+    ['50','Show 50'],
+    ['100','Show 100'],
+    ['all',`Show all (${rows.length})`]
+  ]
+  const nextCount=()=>{
+    if(limit<20) setShowCount('20')
+    else if(limit<50) setShowCount('50')
+    else if(limit<100) setShowCount('100')
+    else setShowCount('all')
+  }
   return <section className="panel history">
     <div className="panelHead between">
       <h2>{all?'Review library':'Match history'} <span className="count">{rows.length}</span></h2>
-      <Select label="Filter games" icon={Funnel} options={[['all','All games'],['win','Wins'],['loss','Losses'],['video','With video'],['todo','To review'],['done','Reviewed']]} value={filter} change={setFilter}/>
+      <div className="row historyControls">
+        <Select label="Games to show" options={showOptions} value={showCount} change={setShowCount}/>
+        <Select label="Filter games" icon={Funnel} options={[['all','All games'],['video','VOD / Replay ready'],['win','Wins'],['loss','Losses'],['todo','To review'],['done','Reviewed']]} value={filter} change={setFilter}/>
+      </div>
     </div>
     <div className="gameList">
       <div className="gameRow tableHead"><span>Matchup</span><span>Result</span><span>K / D / A</span><span>CS/min</span><span>Review time</span><span/></div>
-      {rows.slice(0,limit).map(g=>{
+      {visible.map((g,idx)=>{
         const p=g.player
         const outcome=p.win===true?' won':p.win===false?' lost':''
+        const hasVod=g.mediaCount>0
+        const hasReplay=g.available
         return <button key={g.id} className={'gameRow item'+outcome} onClick={()=>open(g)}>
           <span className="matchup">
             <Avatar id={p.champion} size={40}/>
             <span><b>{names(p.champion)}</b> {g.opponent && <span className="opponent"><i>vs</i> {names(g.opponent)}</span>}
-              <small>{g.confirmed?roleName[p.role] || 'League':'Choose player'} <em>·</em> {date(g.playedAt)} {g.mediaCount>0&&<FileVideo size={12} aria-label="Video available"/>}</small>
+              <small>
+                {g.confirmed?roleName[p.role] || 'League':'Choose player'} <em>·</em> {date(g.playedAt)}
+                {hasVod ? <span className="vodTag ready"><FileVideo size={11}/>VOD ready</span>
+                  : hasReplay ? <span className="vodTag replay">Replay ready</span>
+                  : idx < keep ? <span className="vodTag pending">Last {keep}</span> : null}
+              </small>
             </span>
           </span>
           <span><b className={p.win?'green':'red'}>{p.win==null?'Unknown':p.win?'Victory':'Defeat'}</b><small>{clock(g.duration)}</small></span>
@@ -161,7 +186,7 @@ function HistoryList({games,open,all,page,go}) {
       })}
     </div>
     {!rows.length && <p className="empty">No matches for this filter.</p>}
-    {limit<rows.length?<button className="link more" onClick={()=>setLimit(limit+15)}>Show more games <ArrowRight size={16}/></button>:
+    {limit<rows.length?<button className="link more" onClick={nextCount}>Show more games ({rows.length-limit} remaining) <ArrowRight size={16}/></button>:
       page==='home'&&<button className="link more" onClick={()=>go('reviews')}>All match reviews <ArrowRight size={16}/></button>}
   </section>
 }
@@ -309,7 +334,7 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
   return <>
     <div className="pageTitle between">
       <div className="row"><h1>{reviewing?'Match reviews':trends?'Rank climb & trends':'Overview'}</h1>
-      {!reviewing&&!!own.length&&<Select className="period" label="Game range" options={[['all','All VODs ('+own.length+')'],['recent','Last '+data.settings.keep+' VODs'],['year',year+' season']]} value={range} change={setRange}/>}</div>
+      {!reviewing&&!!own.length&&<Select className="period" label="Game range" options={[['all','All games ('+own.length+')'],['recent','Last '+data.settings.keep+' VODs'],['year',year+' season']]} value={range} change={setRange}/>}</div>
       <div className="row actions"><button className="primary" onClick={refresh} disabled={checking}><RefreshCw size={16} className={checking?'spin':''}/>{checking?'Scanning…':'Scan League'}</button>
       <button className="secondary" onClick={()=>modal('import')}><Plus size={18}/>Import file</button></div>
     </div>
@@ -336,11 +361,11 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
       <Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open} initial="kp"/>
       <button className="secondary" onClick={()=>modal('sync')}>Refresh OP.GG &amp; Riot history</button>
     </div>:<div className={'dashboard '+(reviewing?'full':'')}>
-      <HistoryList games={reviewing?library:games.length?games:data.games} open={open} all={reviewing} page={page} go={go}/>
+      <HistoryList games={reviewing?library:games.length?games:data.games} open={open} all={reviewing} page={page} go={go} keep={data.settings.keep}/>
       {!reviewing && <aside>
         <section className="panel progress">
-          <div className="between"><h2>VOD review progress</h2><span className="fraction">{reviewed} / {games.length}</span></div>
-          <div className="segments">{games.map(g=><span key={g.id} className={g.reviewed?'complete':''}/>)}</div>
+          <div className="between"><h2>Latest {Math.min(data.settings.keep, games.length || data.settings.keep)} VOD progress</h2><span className="fraction">{games.slice(0,data.settings.keep).filter(g=>g.reviewed).length} / {Math.min(data.settings.keep, games.length)}</span></div>
+          <div className="segments">{games.slice(0,data.settings.keep).map(g=><span key={g.id} className={g.reviewed?'complete':''}/>)}</div>
           <button className="primary wide" onClick={()=>pending.length?open(pending[0]):go('reviews')}><CirclePlay size={18}/>{pending.length?(reviewed?'Continue review':'Start review'):'See match reviews'}<ArrowRight size={17}/></button>
         </section>
         {hasAnyData&&<><Focus games={games} climb={climb} open={open}/><Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open}/></>}
