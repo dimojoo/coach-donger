@@ -207,6 +207,8 @@ function publicAiSettings() {
 let mainWindow = null
 let pollTimer = null
 let activeEmbedded = null
+let replayStartInFlight = false
+let isQuitting = false
 
 async function findLeagueWindowSource() {
   const sources = await desktopCapturer.getSources({
@@ -285,6 +287,7 @@ const updater = new AppUpdater({
   onChange: notifyWindow,
   onBeforeInstall: async () => {
     if (jobs.state?.status === 'running') throw new Error('Cancel your active job first.')
+    await stopEmbeddedReplay({ forceClose: true }).catch(() => {})
     await liveRecorder.stop().catch(() => {})
     await recoverGameCfgBackup().catch(() => {})
   }
@@ -727,20 +730,26 @@ function registerIpc() {
       }
     }
 
-    const opened = await openReplayForMatch({
-      matchId: id,
-      duration: analysis.duration,
-      patch: analysis.patch,
-      player: analysis.player,
-      roflPath: roflFor(id),
-      background: true,
-      bgWidth: recCfg.backgroundReplayWidth || 1280,
-      bgHeight: recCfg.backgroundReplayHeight || 720,
-      muteInCfg: false,
-      muteAudio: true,
-      tuckOffscreen: false,
-      tuckBehind: true
-    })
+    replayStartInFlight = true
+    let opened
+    try {
+      opened = await openReplayForMatch({
+        matchId: id,
+        duration: analysis.duration,
+        patch: analysis.patch,
+        player: analysis.player,
+        roflPath: roflFor(id),
+        background: true,
+        bgWidth: recCfg.backgroundReplayWidth || 1280,
+        bgHeight: recCfg.backgroundReplayHeight || 720,
+        muteInCfg: false,
+        muteAudio: true,
+        tuckOffscreen: false,
+        tuckBehind: true
+      })
+    } finally {
+      replayStartInFlight = false
+    }
 
     activeEmbedded = {
       matchId: id,
@@ -752,6 +761,11 @@ function registerIpc() {
       launchedClientByUs: !!opened.launchedClientByUs,
       restoreCfg: opened.restoreCfg,
       muted: true
+    }
+
+    if (isQuitting) {
+      await stopEmbeddedReplay({ forceClose: true })
+      throw new Error('Coach Donger is closing.')
     }
 
     if (Number.isFinite(startTime)) {
@@ -1295,7 +1309,11 @@ if (!singleLock) {
     registerProtocols()
     registerIpc()
     createWindow()
-    await recoverGameCfgBackup().catch(() => {})
+    const recoveredBackup = await recoverGameCfgBackup().catch(() => false)
+    if (recoveredBackup && process.env.COACH_SMOKE_TEST !== '1') {
+      await setLeagueAudioMuted(false).catch(() => {})
+      await closeReplay({ forceReplay: false }).catch(() => {})
+    }
     ensureReplayApiEnabled().catch(() => {})
     jobs.pruneOldVods().catch(() => {})
     if (process.env.COACH_SMOKE_TEST !== '1') {
@@ -1326,11 +1344,34 @@ if (!singleLock) {
     pollTimer.unref()
   })
 
-  app.on('before-quit', () => {
+  app.on('before-quit', e => {
+    if (isQuitting) return
+    e.preventDefault()
+    isQuitting = true
     if (pollTimer) clearInterval(pollTimer)
     updater.stop()
-    if (activeEmbedded) stopEmbeddedReplay().catch(() => {})
-    liveRecorder.stop().catch(() => {})
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      try { mainWindow.hide() } catch {}
+    }
+
+    const cleanup = (async () => {
+      try { jobs.cancel() } catch {}
+      const shouldCheckStaleReplay = !!activeEmbedded || replayStartInFlight ||
+        await replayStatus().then(s => !!s?.ready).catch(() => false)
+      if (shouldCheckStaleReplay) {
+        await stopEmbeddedReplay({ forceClose: !!activeEmbedded || replayStartInFlight }).catch(() => {})
+      }
+      await liveRecorder.stop().catch(() => {})
+    })()
+
+    const forceExit = setTimeout(() => {
+      app.exit(0)
+    }, 5000)
+    forceExit.unref?.()
+    cleanup.finally(() => {
+      clearTimeout(forceExit)
+      app.exit(0)
+    })
   })
 
   app.on('window-all-closed', () => {

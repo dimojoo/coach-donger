@@ -352,3 +352,49 @@ test('focusPlayerCamera strips #TAG from Riot ID so Replay API locks camera inst
   assert.equal(attached, true)
   assert.equal(selected, 'E R1 Auto W Q')
 })
+
+test('openReplayForMatch automatically closes a leftover replay from a different match before opening the requested match', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'coach-stale-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const cfgDir = path.join(dir, 'Config')
+  await mkdir(cfgDir, { recursive: true })
+  await writeFile(path.join(cfgDir, 'game.cfg'), '[General]\r\nEnableReplayApi=1\r\n', 'utf8')
+
+  let closedOld = 0
+  let launchedId = null
+  let statusCalls = 0
+
+  const res = await openReplayForMatch({
+    matchId: 'NA1_5700557265',
+    duration: 1800,
+    patch: '16.24',
+    player: { champion: 'Riven' },
+    background: true,
+    tuckBehind: true,
+    deps: {
+      installDir: dir,
+      readInstalledPatch: () => '16.24',
+      applyBackgroundReplayCfg: async () => ({ applied: true, restore: async () => {} }),
+      tuckReplayBehind: async () => true,
+      setLeagueAudioMuted: async () => true,
+      closeReplay: async ({ forceReplay }) => {
+        assert.equal(forceReplay, false)
+        closedOld++
+        return true
+      },
+      replayStatus: async () => {
+        statusCalls++
+        if (statusCalls === 1) return { ready: true, duration: 900, time: 100 }
+        return { ready: true, duration: 1800, time: 0 }
+      },
+      connectClient: async () => ({
+        launchReplay: async id => { launchedId = id }
+      }),
+      focusPlayerCamera: async () => true
+    }
+  })
+
+  assert.equal(closedOld, 1)
+  assert.equal(launchedId, 'NA1_5700557265')
+  assert.equal(res.launchedByUs, true)
+})
