@@ -20,7 +20,7 @@ function Header({data,page,go,modal,winState,winAct}) {
     <div className="headerBar">
       <button className="brand" onClick={()=>go('home')} title="Coach Donger Home">
         <span className="brandCrest"><img src="/assets/icon.png" width="32" height="32" alt=""/></span>
-        <span className="brandText"><b>COACH DONGER</b><small>LEAGUE COACH</small></span>
+        <span className="brandText"><b>COACH DONGER</b></span>
       </button>
       <nav aria-label="Primary navigation">{[['home',LayoutGrid,'Overview'],['reviews',Clapperboard,'Match Reviews'],['trends',ChartNoAxesCombined,'Climb & Trends']].map(([k,Icon,title])=>
         <button key={k} className={k===page?'active':''} onClick={()=>go(k)}><Icon size={15}/><span>{title}</span></button>)}</nav>

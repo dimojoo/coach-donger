@@ -233,8 +233,8 @@ p strong{color:var(--gold-light)}
   padding-right:8px;
 }
 .brandText b{
-  font-size:12px;
-  letter-spacing:.11em;
+  font-size:13.5px;
+  letter-spacing:.12em;
   color:var(--gold-light);
 }
 .brandText small{
