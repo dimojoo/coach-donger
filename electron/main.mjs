@@ -635,6 +635,9 @@ function registerIpc() {
 
   handle('coach:settings', async data => {
     if (typeof data.auto === 'boolean') cfgStore.config.league.autoDownloadReplays = data.auto
+    if (typeof data.includeCasualModes === 'boolean') {
+      cfgStore.config.league.includeCasualModes = data.includeCasualModes
+    }
     if (typeof data.autoRecord === 'boolean') {
       cfgStore.config.recording.autoRecordLive = data.autoRecord
       liveRecorder.setEnabled(data.autoRecord)

@@ -130,15 +130,15 @@ function ClimbRoadmap({climb,opgg,open,modal,compact=false}) {
   </section>
 }
 
-function mergeHistoryWithOpgg(localGames, opgg) {
+function mergeHistoryWithOpgg(localGames, opgg, includeCasual = false) {
   const opggMatches = opgg?.allMatches?.length ? opgg.allMatches : (opgg?.recentMatches || [])
   if (!opggMatches.length) return localGames
   const out = [...localGames]
   const roleMap = { TOP: 'TOP', JUNGLE: 'JUNGLE', MID: 'MIDDLE', MIDDLE: 'MIDDLE', ADC: 'BOTTOM', BOTTOM: 'BOTTOM', SUPPORT: 'UTILITY', UTILITY: 'UTILITY' }
-  const queueMap = { SOLORANKED: 'Ranked Solo/Duo', FLEXRANKED: 'Ranked Flex', NORMAL: 'Normal', ARAM: 'ARAM' }
+  const queueMap = { SOLORANKED: 'Ranked Solo/Duo', FLEXRANKED: 'Ranked Flex', NORMAL: 'Normal', ARAM: 'ARAM', SWIFTPLAY: 'Swiftplay', QUICKPLAY: 'Quickplay' }
   for (const m of opggMatches) {
     if (!m?.champion) continue
-    if (!['SOLORANKED', 'FLEXRANKED'].includes(String(m.queue || '').toUpperCase())) continue
+    if (!includeCasual && !['SOLORANKED', 'FLEXRANKED'].includes(String(m.queue || '').toUpperCase())) continue
     const dup = localGames.some(g => {
       const sameDur = Math.abs((g.duration || 0) - (m.duration || 0)) <= 45
       const sameChamp = String(g.player?.champion || '').toLowerCase() === String(m.champion || '').toLowerCase()
@@ -183,7 +183,7 @@ function mergeHistoryWithOpgg(localGames, opgg) {
   return out.sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0))
 }
 
-function HistoryList({games,open,all,page,go,modal,keep=10}) {
+function HistoryList({games,open,all,page,go,modal,keep=10,includeCasual=false,onToggleCasual}) {
   const [filter,setFilter]=useState('all')
   const [showCount,setShowCount]=useState(all?'50':'20')
   const [expandedOpgg,setExpandedOpgg]=useState(null)
@@ -210,6 +210,9 @@ function HistoryList({games,open,all,page,go,modal,keep=10}) {
     <div className="panelHead between">
       <h2>{all?'Review library':'Match history'} <span className="count">{rows.length}</span></h2>
       <div className="row historyControls">
+        {onToggleCasual&&<button type="button" className={'chip'+(includeCasual?' active':'')} role="switch" aria-checked={!!includeCasual} onClick={onToggleCasual} title="Include ARAM & Normal games for review">
+          {includeCasual?'ARAM & Normals: On':'ARAM & Normals: Off'}
+        </button>}
         <Select label="Games to show" options={showOptions} value={showCount} change={setShowCount}/>
         <Select label="Filter games" icon={Funnel} options={[['all','All games'],['video','VOD / Replay ready'],['win','Wins'],['loss','Losses'],['todo','To review'],['done','Reviewed']]} value={filter} change={setFilter}/>
       </div>
@@ -223,6 +226,7 @@ function HistoryList({games,open,all,page,go,modal,keep=10}) {
         const hasReplay=g.available
         const rec=g.opggRecord
         const isExpanded=g.opggOnly && expandedOpgg===g.id
+        const isCasualQueue=g.queue && !['Ranked Solo/Duo','Ranked Flex','SOLORANKED','FLEXRANKED'].includes(g.queue)
         return <React.Fragment key={g.id}>
           <button className={'gameRow item'+outcome+(g.opggOnly?' opggRow':'')} onClick={()=>g.opggOnly?setExpandedOpgg(isExpanded?null:g.id):open(g)}>
             <span className="matchup">
@@ -232,7 +236,7 @@ function HistoryList({games,open,all,page,go,modal,keep=10}) {
               </span>
               <span><b>{names(p.champion)}</b> {g.opponent && <span className="opponent"><i>vs</i> {names(g.opponent)}</span>}
                 <small>
-                  {g.confirmed?roleName[p.role] || g.queue || 'League':'Choose player'} <em>·</em> {date(g.playedAt)}
+                  {g.confirmed?(isCasualQueue && roleName[p.role] ? `${roleName[p.role]} · ${g.queue}` : (roleName[p.role] || g.queue || 'League')):'Choose player'} <em>·</em> {date(g.playedAt)}
                   {g.opggOnly ? <span className="vodTag opgg">OP.GG{rec?.averageTier?` · ${rec.averageTier}`:''}</span>
                     : hasVod ? <span className="vodTag ready"><FileVideo size={11}/>VOD ready</span>
                     : hasReplay ? <span className="vodTag replay">Replay ready</span>
@@ -269,7 +273,7 @@ function HistoryList({games,open,all,page,go,modal,keep=10}) {
     {limit<rows.length?<button className="link more" onClick={nextCount}>Show more games ({rows.length-limit} remaining) <ArrowRight size={16}/></button>:
       page==='home'&&<button className="link more" onClick={()=>go('reviews')}>All match reviews <ArrowRight size={16}/></button>}
     {modal&&<div className="between historySyncBar">
-      <small>Showing your saved games and OP.GG ranked history.</small>
+      <small>{includeCasual?'Showing your saved games and OP.GG history (Ranked, Normal & ARAM).':'Showing your saved games and OP.GG ranked history.'}</small>
       <button className="link" onClick={()=>modal('sync')}>Sync more games <ArrowRight size={14}/></button>
     </div>}
   </section>
@@ -400,11 +404,12 @@ function Champions({stats,title='Champion performance',subtitle=''}) {
   </section>
 }
 
-export function Overview({data,page,go,open,modal,refresh,checking}) {
+export function Overview({data,page,go,open,modal,refresh,checking,toggleCasual}) {
   const [range,setRange]=useState('all')
   const [keyword,setKeyword]=useState('')
   const reviewing=page==='reviews'
   const trends=page==='trends'
+  const includeCasual=!!data.settings?.includeCasualModes
   const own=data.games.filter(g=>g.confirmed)
   const year=new Date().getFullYear()
   const windows={all:own,recent:own.slice(0,data.settings.keep),year:own.filter(g=>new Date(g.playedAt).getFullYear()===year)}
@@ -414,8 +419,8 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
   const hasAnyData=games.length>0 || !!climb?.timelineGames?.length
   const pending=games.filter(g=>!g.reviewed)
   const reviewed=games.length-pending.length
-  const mergedGames=mergeHistoryWithOpgg(games.length?games:data.games, data.opgg)
-  const mergedLibrary=mergeHistoryWithOpgg(data.games, data.opgg)
+  const mergedGames=mergeHistoryWithOpgg(games.length?games:data.games, data.opgg, includeCasual)
+  const mergedLibrary=mergeHistoryWithOpgg(data.games, data.opgg, includeCasual)
   const library=mergedLibrary.filter(g=>[g.id,g.player.champion,names(g.player.champion),g.opponent,roleName[g.player.role],g.queue].join(' ').toLowerCase().includes(keyword.trim().toLowerCase()))
   return <>
     <div className="pageTitle between">
@@ -447,7 +452,7 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
       <Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open} initial="kp"/>
       <button className="secondary" onClick={()=>modal('sync')}>Refresh OP.GG &amp; Riot history</button>
     </div>:<div className={'dashboard '+(reviewing?'full':'')}>
-      <HistoryList games={reviewing?library:mergedGames} open={open} all={reviewing} page={page} go={go} modal={modal} keep={data.settings.keep}/>
+      <HistoryList games={reviewing?library:mergedGames} open={open} all={reviewing} page={page} go={go} modal={modal} keep={data.settings.keep} includeCasual={includeCasual} onToggleCasual={toggleCasual}/>
       {!reviewing && <aside>
         <section className="panel progress">
           <div className="between"><h2>Latest {Math.min(data.settings.keep, games.length || data.settings.keep)} VOD progress</h2><span className="fraction">{games.slice(0,data.settings.keep).filter(g=>g.reviewed).length} / {Math.min(data.settings.keep, games.length)}</span></div>
@@ -458,6 +463,6 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
         {data.opgg?.champions?.length>0&&<Champions stats={{champions:data.opgg.champions.slice(0,5)}} title="OP.GG season pool" subtitle={data.opgg.rankLabel}/>}
       </aside>}
     </div>}
-    <p className="caption">Ranked Solo/Duo &amp; Flex · Powered by OP.GG &amp; Lolalytics</p>
+    <p className="caption">{includeCasual ? 'Ranked, Normal & ARAM · Powered by OP.GG & Lolalytics' : 'Ranked Solo/Duo & Flex · Powered by OP.GG & Lolalytics'}</p>
   </>
 }

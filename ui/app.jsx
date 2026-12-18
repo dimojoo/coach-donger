@@ -101,6 +101,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
   const [start,setStart]=useState(0)
   const [keep,setKeep]=useState(data.settings.keep)
   const [auto,setAuto]=useState(data.settings.auto)
+  const [includeCasualModes,setIncludeCasualModes]=useState(!!data.settings.includeCasualModes)
   const [autoRecord,setAutoRecord]=useState(data.settings.autoRecord!==false)
   const [deleteRawRecording,setDeleteRawRecording]=useState(data.settings.deleteRawRecording!==false)
   const [installDir,setInstallDir]=useState(data.config?.league?.installDir || '')
@@ -177,6 +178,8 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
         <button className={'switch '+(deleteRawRecording?'enabled':'')} role="switch" aria-label="Delete raw recording after slicing" aria-checked={deleteRawRecording} onClick={()=>setDeleteRawRecording(!deleteRawRecording)}><span/></button></div>
       <div className="config"><div><h3>Pre-download past replays</h3><p>Off by default to save CPU &amp; disk. Replays load when you click a match.</p></div>
         <button className={'switch '+(auto?'enabled':'')} role="switch" aria-label="Automatic downloads" aria-checked={auto} onClick={()=>setAuto(!auto)}><span/></button></div>
+      <div className="config"><div><h3>Include ARAM &amp; Normal games</h3><p>Off by default (Ranked Solo/Duo &amp; Flex only). Turn on to also review ARAM and Normal games.</p></div>
+        <button type="button" className={'switch '+(includeCasualModes?'enabled':'')} role="switch" aria-label="Include ARAM and Normal games" aria-checked={includeCasualModes} onClick={()=>setIncludeCasualModes(!includeCasualModes)}><span/></button></div>
       <div className="config"><div><h3>Replay storage limit</h3><p>{data.stored} downloaded replays stored</p></div>
         <Select label="Replay limit" options={[3,5,10].map(n=>[n,n+' games'])} value={keep} change={v=>setKeep(Number(v))}/></div>
       <p>Oldest auto-downloaded replays are removed past this limit. Your clips, stats, and notes always stay saved.</p>
@@ -265,7 +268,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
       <div className="between"><button className="link muted" disabled={busy} onClick={()=>run(async()=>{await desktop.quit()})}><Power size={15}/>Quit Coach Donger</button>
         <button className="primary" disabled={busy} onClick={()=>run(async()=>{
           const clearKeys=Object.entries(clearedKeys).filter(([,v])=>v).map(([k])=>k)
-          await api('settings',{keep,auto,autoRecord,deleteRawRecording,installDir,updates:{feedUrl:updateFeedUrl,autoCheck:autoCheckUpdates,autoDownload:autoDownloadUpdates},ai:{provider:aiProvider,models:aiModels,customUrl,apiKeys,clearKeys}})
+          await api('settings',{keep,auto,includeCasualModes,autoRecord,deleteRawRecording,installDir,updates:{feedUrl:updateFeedUrl,autoCheck:autoCheckUpdates,autoDownload:autoDownloadUpdates},ai:{provider:aiProvider,models:aiModels,customUrl,apiKeys,clearKeys}})
           await reload()
           await checkTools?.()
           close()
@@ -301,7 +304,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
         ['TH2','Thailand'],
         ['PH2','Philippines']
       ].map(([code,name])=><option key={code} value={code}>{name}</option>)}</select></label>
-      <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option></select></label></div>
+      <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option><option value="400">Normal Draft</option><option value="450">ARAM</option><option value="">All queues (Ranked, Normal, ARAM)</option></select></label></div>
       <button type="button" className="primary wide" disabled={busy||!input.riotId.includes('#')} onClick={()=>run(async()=>{
         const prof=await desktop.refreshOpgg(input.riotId,input.platform)
         await reload()
@@ -363,6 +366,14 @@ function App(){
     try {const d=await api('check',{});setData(d);report(d.watch.message)}catch(e){report(e.message)}
     finally{setChecking(false)}
   }
+  const toggleCasual=async()=>{
+    const next=!data?.settings?.includeCasualModes
+    try {
+      const d=await api('settings',{includeCasualModes:next})
+      setData(d)
+      report(next?'Showing ARAM & Normal games alongside Ranked.':'Showing Ranked Solo/Duo & Flex only.')
+    } catch(e) { report(e.message) }
+  }
   const checkTools=()=>api('tools').then(setTools).catch(e=>report(e.message))
   useEffect(()=>{
     function update(){setRoute(location.hash.slice(1)||'home');bodyRef.current?.scrollTo(0,0)}
@@ -423,7 +434,7 @@ function App(){
           </div>
         })()}
         {!data?<div className="empty"><Spinner/> Reading matches…</div>:id?<Review key={id} {...{id,kind,go,open,report,modal,data,reload,tools,revision,checkTools}}/>:
-          <Overview {...{data,page,go,open,modal,refresh,checking}}/>}
+          <Overview {...{data,page,go,open,modal,refresh,checking,toggleCasual}}/>}
         {data&&sheet&&<Sheet key={sheet} {...{data,modal,open,reload,report,tools,checkTools}} kind={sheet} stop={()=>setStopped(true)}/>}
       </main>
       <footer className="container">Coach Donger is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</footer>
