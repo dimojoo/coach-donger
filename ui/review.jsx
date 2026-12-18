@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,Focus,FolderOpen,Image,Lightbulb,Play,Plus,RefreshCw,Save,Scale,Settings2,Skull,Sparkles,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Check,ChevronLeft,ChevronRight,Clapperboard,ClipboardCopy,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,FolderOpen,Image,Lightbulb,Play,RefreshCw,Scale,Settings2,Skull,Sparkles,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video} from 'lucide-react'
 import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,formatQueue,avatarStyle} from './common'
 
 const kinds={ai:['AI Review',Sparkles],opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
@@ -266,6 +266,10 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const [selected,select]=useState(null)
   const [video,play]=useState('')
   const [notes,setNotes]=useState('')
+  const [noteStatus,setNoteStatus]=useState('idle')
+  const [consoleTab,setConsoleTab]=useState('ai')
+  const [playbackRate,setPlaybackRate]=useState(1)
+  const [currentGameSec,setCurrentGameSec]=useState(null)
   const [add,showAdd]=useState(false)
   const [busy,setBusy]=useState(false)
   const [webPack,setWebPack]=useState(null)
@@ -273,6 +277,9 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const videoRef=useRef()
   const mediaBox=useRef()
   const wasConvertingRef=useRef(false)
+  const lastSavedNotesRef=useRef('')
+  const noteTimerRef=useRef(null)
+  const keyActionRef=useRef(null)
   const row=data.games.find(g=>g.id===id)
   const jobForThisMatch=data.job?.id===id?data.job:null
   const jobStatus=jobForThisMatch?.status||''
@@ -291,7 +298,10 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     }
     if(reset){
       select(targetId)
-      setNotes(g.review.notes || '')
+      const initialNotes=g.review.notes || ''
+      setNotes(initialNotes)
+      lastSavedNotesRef.current=initialNotes
+      setNoteStatus(initialNotes?'saved':'idle')
     }
     const targetMoment=g.moments.find(m=>m.id===targetId)||g.moments[0]
     const matchingClip=findClipFor(g.media,targetMoment)
@@ -300,7 +310,13 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     else if(reset) play(g.media[0]?.key||'')
     else if(!g.media.some(m=>m.key===video)) play(matchingClip?.key||g.media[0]?.key||'')
   }
-  useEffect(()=>{setAutoPlayClip(false);load().catch(e=>setError(e.message))},[id,kind])
+  useEffect(()=>{
+    setAutoPlayClip(false)
+    setCurrentGameSec(null)
+    clearTimeout(noteTimerRef.current)
+    load().catch(e=>setError(e.message))
+    return ()=>clearTimeout(noteTimerRef.current)
+  },[id,kind])
   useEffect(()=>{
     const runningNow=jobStatus==='running'&&jobForThisMatch?.kind==='autoCapture'
     if(wasConvertingRef.current&&!runningNow) setAutoPlayClip(true)
@@ -309,14 +325,29 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
       load(game.player.id,false).catch(e=>report(e.message))
     }
   },[revision,row?.mediaCount,jobStatus])
+  useEffect(()=>{
+    if(videoRef.current) videoRef.current.playbackRate=playbackRate
+  },[playbackRate,video])
+  useEffect(()=>{
+    const onKey=e=>{
+      if(e.ctrlKey||e.metaKey||e.altKey) return
+      if(document.querySelector('dialog[open]')) return
+      if(e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      keyActionRef.current?.(e)
+    }
+    window.addEventListener('keydown',onKey,true)
+    return ()=>window.removeEventListener('keydown',onKey,true)
+  },[])
   if(error)return <div className="empty"><p>{error}</p><button className="secondary" onClick={()=>go('reviews')}>Back to matches</button></div>
   if(!game)return <div className="empty"><Spinner/> Preparing highlights…</div>
   const {player:p,stats,moments,review,media,demo,replay,opgg,matchClimb}=game
   const aiItems=parseAiVerdicts(review.ai?.text).filter(item=>!item.note && item.time!=null)
   const allMoments=[...moments,...aiItems].sort((a,b)=>(a.time??0)-(b.time??0))
+  const visibleMoments=allMoments.filter(m=>filter==='all'||m.kind===filter)
   const clip=media.find(m=>m.key===video)
   const hasFullGame=media.some(c=>c.fullGame || (c.start!=null && c.start<=15 && c.end>=game.duration-30))
   const active=allMoments.find(m=>m.id===selected)||moments[0]
+  const activeIdx=visibleMoments.findIndex(m=>m.id===active?.id)
   const activeSeconds=Math.max(1,Math.round((active.end??((active.time||0)+12))-(active.start??Math.max(0,(active.time||0)-8))))
   const videoFor=m=>findClipFor(media,m)
   const activeHasVod=!!videoFor(active)
@@ -324,6 +355,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const otherJob=data.job?.status==='running'&&data.job?.id!==id ? data.job : null
   const otherJobGame=otherJob ? data.games.find(g=>g.id===otherJob.id) : null
   const otherJobName=otherJobGame ? `${names(otherJobGame.player.champion)}${otherJobGame.opponent?' vs '+names(otherJobGame.opponent):''}` : otherJob?.id
+  const totalDuration=Math.max(60,game.duration||1800,...allMoments.map(m=>(m.time||0)+15))
   const jumpToSec=sec=>{
     const hit=media.find(c=>c.start!=null&&c.start<=sec&&sec<=c.end)
     if(hit){
@@ -331,6 +363,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
       play(hit.key)
       setTimeout(()=>{
         if(videoRef.current){
+          videoRef.current.playbackRate=playbackRate
           videoRef.current.currentTime=Math.max(0,sec-hit.start)
           videoRef.current.play?.().catch(()=>{})
         }
@@ -349,6 +382,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
       setAutoPlayClip(true)
       play(found.key)
       if(video===found.key&&videoRef.current){
+        videoRef.current.playbackRate=playbackRate
         videoRef.current.currentTime=Math.max(0,targetSec-found.start)
         videoRef.current.play?.().catch(()=>{})
       }
@@ -359,14 +393,65 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
       play('')
     }
   }
+  const stepMoment=dir=>{
+    if(!visibleMoments.length) return
+    const nextIdx=activeIdx<0 ? 0 : Math.max(0,Math.min(visibleMoments.length-1,activeIdx+dir))
+    const target=visibleMoments[nextIdx]
+    if(target) selectMoment(target)
+  }
+  keyActionRef.current=e=>{
+    if(e.key===' '){
+      if(e.target?.closest?.('button, a, summary')) return
+      if(!videoRef.current) return
+      e.preventDefault()
+      e.stopPropagation()
+      if(videoRef.current.paused) videoRef.current.play?.().catch(()=>{})
+      else videoRef.current.pause?.()
+    } else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+      if(!videoRef.current) return
+      e.preventDefault()
+      e.stopPropagation()
+      const delta=e.key==='ArrowRight'?5:-5
+      const maxT=Number.isFinite(videoRef.current.duration)?videoRef.current.duration:Infinity
+      videoRef.current.currentTime=Math.max(0,Math.min(maxT,videoRef.current.currentTime+delta))
+    } else if(e.key==='['){
+      e.preventDefault()
+      stepMoment(-1)
+    } else if(e.key===']'){
+      e.preventDefault()
+      stepMoment(1)
+    }
+  }
+  const saveNotesQuietly=async val=>{
+    if(demo||val===lastSavedNotesRef.current) return
+    setNoteStatus('saving')
+    try{
+      const updated=await api('review?'+query+'&player='+p.id,{notes:val})
+      lastSavedNotesRef.current=val
+      setGame(g=>g?({...g,review:updated}):g)
+      setNoteStatus('saved')
+      reload().catch(()=>{})
+    }catch(e){
+      setNoteStatus('idle')
+      report(e.message)
+    }
+  }
+  const onNotesChange=val=>{
+    setNotes(val)
+    setNoteStatus('saving')
+    clearTimeout(noteTimerRef.current)
+    noteTimerRef.current=setTimeout(()=>saveNotesQuietly(val),700)
+  }
   const edit=async (obj,player=p.id)=>{
     try{
       const updated=await api('review?'+query+'&player='+player,obj)
       if(player===p.id)setGame(g=>({...g,review:updated}))
       else await load(player)
       await reload()
-      if('notes' in obj) report('Notes saved on this computer.')
-      else if(obj.focus)report('Player selected for this match.')
+      if('notes' in obj){
+        lastSavedNotesRef.current=obj.notes
+        setNoteStatus('saved')
+      } else if(obj.focus) report('Player selected for this match.')
     }catch(e){report(e.message)}
   }
   const start=async(kind,payload={})=>{
@@ -383,15 +468,43 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     setBusy(true)
     try{await api('timeline?'+focus,{});await reload();await load()}catch(e){report(e.message)}finally{setBusy(false)}
   }
+  const onTimelineBarClick=e=>{
+    const rect=e.currentTarget.getBoundingClientRect()
+    if(!rect.width) return
+    const ratioX=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))
+    const targetSec=Math.round(ratioX*totalDuration)
+    const hasCov=media.some(c=>c.start!=null&&c.start<=targetSec&&targetSec<=c.end)
+    if(hasCov){
+      const nearest=allMoments.reduce((best,m)=>!best||Math.abs((m.time||0)-targetSec)<Math.abs((best.time||0)-targetSec)?m:best,null)
+      if(nearest&&Math.abs((nearest.time||0)-targetSec)<=15) select(nearest.id)
+      jumpToSec(targetSec)
+    } else if(allMoments.length){
+      const nearest=allMoments.reduce((best,m)=>!best||Math.abs((m.time||0)-targetSec)<Math.abs((best.time||0)-targetSec)?m:best,null)
+      if(nearest) selectMoment(nearest)
+    }
+  }
+  const pinClass=m=>{
+    if(m.isAi||m.kind==='ai') return 'ai'
+    if(m.kind==='kill') return 'kill'
+    if(m.kind==='death') return 'death'
+    if(m.kind==='trade') return 'trade'
+    return 'wave'
+  }
   const filters=[
     ['all','All moments · '+allMoments.length],
     ...Object.entries(kinds)
       .filter(([k])=>k!=='ai'||aiItems.length>0)
       .map(([k,[title]])=>[k,title+' · '+allMoments.filter(m=>m.kind===k).length])
   ]
+  const showVideoSelect=media.length>1||(!clip&&media.length>0)
+  const ddVer=/^\d+\.\d+$/.test(game.patch||'') ? `${game.patch}.1` : DD_FALLBACK
+  const playerItems=Array.isArray(p.items)?p.items.filter(x=>x>0):[]
   return <>
     <div className="pageTitle between">
-      <button className="link muted" onClick={()=>go('reviews')}><ArrowLeft size={17}/>Match reviews</button>
+      <div className="row" style={{flexWrap:'wrap'}}>
+        <button className="link muted" onClick={()=>go('reviews')}><ArrowLeft size={17}/>Match reviews</button>
+        {game.participants?.length>1&&<Select label="Player POV" options={game.participants.map(x=>[x.id,names(x.champion)+(x.name?' · '+x.name.split('#')[0]:'')])} value={p.id} change={v=>load(Number(v))}/>}
+      </div>
       {!demo&&<div className="actions row">
         {replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={17}/>{hasFullGame?'Re-record full game':'Load full game MP4'} ({clock(game.duration)})</button>}
         <button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Add video</button>
@@ -400,24 +513,31 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     {demo&&<div className="notice">Sample match · Fictional events for exploring the review.</div>}
     <div className="panel matchTop">
       <Avatar id={p.champion} size={62}/>
-      <div><h1>{names(p.champion)} <b className={p.win?'green':'red'}>{p.win==null?'':p.win?'Victory':'Defeat'}</b></h1>
-      <small>{roleName[p.role] || 'League'} · {date(game.playedAt)} · {clock(game.duration)} · Patch {game.patch}{formatQueue(game.queue)?' · '+formatQueue(game.queue):''}</small></div>
+      <div>
+        <div className="row" style={{flexWrap:'wrap',gap:10}}>
+          <h1>{names(p.champion)} <b className={p.win?'green':'red'}>{p.win==null?'':p.win?'Victory':'Defeat'}</b></h1>
+          {!demo&&row?.player?.id&&p.id!==row.player.id&&<button className="chip active" onClick={()=>load(row.player.id)}>Back to my POV ({names(row.player.champion)})</button>}
+          {!demo&&!row?.confirmed&&<button className="chip active" onClick={()=>edit({focus:true})}>Confirm as my player</button>}
+        </div>
+        <small>{roleName[p.role] || 'League'} · {date(game.playedAt)} · {clock(game.duration)} · Patch {game.patch}{formatQueue(game.queue)?' · '+formatQueue(game.queue):''}</small>
+      </div>
       <div className="matchStats"><span><Score p={p}/><small>K / D / A</small></span><span>{fmt(stats.csPerMin)}<small>CS / min</small></span>
         <span>{fmt(stats.kp,'%')}<small>Kill part.</small></span><span>{fmt(p.vision)}<small>Vision</small></span></div>
     </div>
-    <div className="between subline"><span>{id} · {game.hasTimeline?(game.source==='replay'?'Replay timeline':'Event timeline'):'Stats only'}</span>
-      <div className="row"><Select label="Player" options={game.participants.map(x=>[x.id,names(x.champion)+' · '+x.name])} value={p.id} change={v=>load(Number(v))}/>
-      {!demo&&row?.player?.id&&p.id!==row.player.id&&<button className="link" onClick={()=>load(row.player.id)}>Back to my POV ({names(row.player.champion)})</button>}
-      {!demo&&!row?.confirmed&&<button className="link" onClick={()=>edit({focus:true})}>Confirm player</button>}</div></div>
     <div className="reviewLayout">
       <div>
         <section className="panel videoPanel" ref={mediaBox}>
           {clip&&!converting?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls autoPlay={autoPlayClip} preload="metadata" playsInline ref={videoRef}
             onLoadedMetadata={e=>{
+              e.target.playbackRate=playbackRate
               if(clip.start!=null&&clip.start<=active.time&&active.time<=clip.end){
                 e.target.currentTime=Math.max(0,(active.isAi ? active.time : active.start)-clip.start)
               }
+              if(clip.start!=null) setCurrentGameSec(clip.start+e.target.currentTime)
               if(autoPlayClip) e.target.play?.().catch(()=>{})
+            }}
+            onTimeUpdate={e=>{
+              if(clip.start!=null) setCurrentGameSec(clip.start+e.target.currentTime)
             }}
             onError={()=>report('Cannot play this clip here. Use Show in folder to open the file locally.')}/>:
             converting?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
@@ -452,8 +572,42 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               </>}
               {!demo&&!replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Add video recording</button>}
             </div></div>}
-          {(clip||media.length>0)&&!converting&&<div className="between mediaTools"><Select label="Video" icon={Film} options={[...(!clip?[['','Select a converted clip ('+media.length+')']]:[]),...media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':(m.fullGame||(m.start<=15&&m.end>=game.duration-30))?`Full game VOD (${clock(m.start)} – ${clock(m.end)})`:clock(m.start)+' – '+clock(m.end)])]} value={video} change={k=>{if(k){setAutoPlayClip(true);play(k)}}}/>
-            {clip&&<div className="row">
+          {allMoments.length>0&&<div className="vodTimelineWrap">
+            <span className="tlTime">{currentGameSec!=null?clock(currentGameSec):'0:00'}</span>
+            <div className="vodTimeline" onClick={onTimelineBarClick} role="slider" aria-label="Match moment timeline"
+              aria-valuemin={0} aria-valuemax={Math.round(totalDuration)} aria-valuenow={Math.round(currentGameSec??active?.time??0)}>
+              {media.filter(c=>c.start!=null&&c.end!=null).map(c=>{
+                const left=Math.max(0,Math.min(100,(c.start/totalDuration)*100))
+                const width=Math.max(1,Math.min(100-left,((c.end-c.start)/totalDuration)*100))
+                return <span key={c.key} className="tlCoverage" style={{left:left+'%',width:width+'%'}}/>
+              })}
+              {currentGameSec!=null&&clip?.start!=null&&<span className="tlPlayhead" style={{left:Math.max(0,Math.min(100,(currentGameSec/totalDuration)*100))+'%'}}/>}
+              {allMoments.map(m=>{
+                const pct=Math.min(98.5,Math.max(1.5,((m.time||0)/totalDuration)*100))
+                const cls=pinClass(m)
+                const isPicked=active?.id===m.id
+                return <button key={m.id} type="button"
+                  className={`tlPin ${cls}${isPicked?' active':''}`}
+                  style={{left:pct+'%'}}
+                  title={`${m.isAi?m.timeStr:clock(m.time)} · ${m.title}`}
+                  aria-label={`${m.isAi?m.timeStr:clock(m.time)} ${m.title}`}
+                  onClick={e=>{e.stopPropagation();selectMoment(m)}}/>
+              })}
+            </div>
+            <span className="tlTime">{clock(game.duration||totalDuration)}</span>
+          </div>}
+          {(clip||media.length>0)&&!converting&&<div className="between mediaTools">
+            <div className="row" style={{flexWrap:'wrap',gap:10}}>
+              {showVideoSelect&&<Select label="Video" icon={Film} options={[...(!clip?[['','Select a converted clip ('+media.length+')']]:[]),...media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':(m.fullGame||(m.start<=15&&m.end>=game.duration-30))?`Full game VOD (${clock(m.start)} – ${clock(m.end)})`:clock(m.start)+' – '+clock(m.end)])]} value={video} change={k=>{if(k){setAutoPlayClip(true);play(k)}}}/>}
+              {clip&&<div className="speedGroup" role="group" aria-label="Playback speed">
+                {[1,1.25,1.5,2].map(rate=><button key={rate} type="button" className={'speedBtn'+(playbackRate===rate?' active':'')} onClick={()=>setPlaybackRate(rate)}>{rate}x</button>)}
+              </div>}
+              {visibleMoments.length>1&&<div className="momentNav" title="Keyboard: [ previous · ] next · Space play/pause · ←/→ seek 5s">
+                <button type="button" className="speedBtn" disabled={activeIdx<=0} onClick={()=>stepMoment(-1)} aria-label="Previous moment ([)"><ChevronLeft size={14}/></button>
+                <button type="button" className="speedBtn" disabled={activeIdx>=visibleMoments.length-1} onClick={()=>stepMoment(1)} aria-label="Next moment (])"><ChevronRight size={14}/></button>
+              </div>}
+            </div>
+            {clip&&<div className="row" style={{flexWrap:'wrap',gap:12}}>
               {!hasFullGame&&replay?.canOpen&&!demo&&<button className="link" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={15}/>Load full game MP4</button>}
               <button className="link" onClick={()=>desktop.showClip(id,clip.key).catch(e=>report(e.message))}><FolderOpen size={15}/>Show in folder</button>
               <button className="link" onClick={()=>desktop.saveClip(id,clip.key).then(r=>{if(!r.canceled)report('Clip saved.')}).catch(e=>report(e.message))}><Download size={15}/>Save copy</button></div>}</div>}
@@ -487,118 +641,155 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>}
           </div>
         </section>
-        {matchClimb&&<section className="panel coach climbMatchPanel">
-          <div className="between" style={{flexWrap:'wrap',gap:8}}>
-            <h2><Compass size={19}/>This match vs. your climb trends</h2>
-            <div className="row">
-              <span className={'verdictBadge '+(matchClimb.verdict==='good'?'good':matchClimb.verdict==='bad'?'bad':'')}>{matchClimb.badge}</span>
-              {matchClimb.currentRank&&matchClimb.currentRank!=='Unranked'&&<small>{matchClimb.currentRank} → <strong>{matchClimb.targetRank}</strong></small>}
-            </div>
+
+        <section className="panel consolePanel">
+          <div className="consoleTabs" role="tablist" aria-label="Coaching Console">
+            <button type="button" role="tab" aria-selected={consoleTab==='ai'} className={'consoleTab'+(consoleTab==='ai'?' active':'')} onClick={()=>setConsoleTab('ai')}>
+              <Sparkles size={15}/><span>AI Coach</span>{aiItems.length>0&&<em className="tabCount">{aiItems.length}</em>}
+            </button>
+            <button type="button" role="tab" aria-selected={consoleTab==='breakdown'} className={'consoleTab'+(consoleTab==='breakdown'?' active':'')} onClick={()=>setConsoleTab('breakdown')}>
+              <Lightbulb size={15}/><span>Breakdown &amp; Climb</span>
+            </button>
+            <button type="button" role="tab" aria-selected={consoleTab==='matchup'} className={'consoleTab'+(consoleTab==='matchup'?' active':'')} onClick={()=>setConsoleTab('matchup')}>
+              <Target size={15}/><span>Matchup &amp; Build</span>
+            </button>
           </div>
-          <p className="climbMatchHeadline">{matchClimb.headline}</p>
-          {matchClimb.items.map(item=>{
-            const cls=item.status==='improved'?'good':item.status==='worse'?'bad':''
-            const Icon=item.status==='improved'?TrendingUp:item.status==='worse'?TrendingDown:Target
-            const tag=item.status==='improved'?'Improved vs trend':item.status==='worse'?'Recurring habit':'Matchup intel'
-            return <div key={item.label} className={'tip verdictCard '+cls}>
-              <div className="verdictHead">
-                <span className={'verdictBadge '+cls}><Icon size={11}/>&nbsp;{tag}</span>
-                <h3>{item.label}</h3>
+
+          <div className="consoleBody">
+            {consoleTab==='ai'&&(!demo?<>
+              <div className="between">
+                <h2><Sparkles size={19}/>AI Coach review</h2>
+                <div className="row">
+                  <button className="link" onClick={()=>modal('settings')} title={tools?.vision?`AI model: ${tools.vision.model}`:'Configure AI model'}><Settings2 size={15}/>Model</button>
+                  <button className="icon" onClick={checkTools} title="Refresh AI status"><RefreshCw size={16}/></button>
+                </div>
               </div>
-              <p>{item.detail}</p>
-            </div>
-          })}
-          {matchClimb.nextQueueGoal&&<div className="nextQueueBar"><strong>Climb check before next queue:</strong> {matchClimb.nextQueueGoal}</div>}
-        </section>}
-        <section className="panel coach"><div className="between"><h2><Lightbulb size={19}/>Coaching breakdown</h2><small>What went right &amp; wrong</small></div>
-          {game.tips.map(t=>{
-            const v=t.verdict||'note'
-            const badge=v==='good'?'What went right':v==='bad'?'Mistake':'Takeaway'
-            return <div className={'tip verdictCard '+v} key={t.title}>
-              <div className="verdictHead"><span className={'verdictBadge '+v}>{badge}</span><h3>{t.title}</h3></div>
-              <p>{t.body}</p>
-              {t.time!=null&&<button className="link" onClick={()=>{chooseFilter('all');selectMoment(moments.find(m=>m.time===t.time)||moments[0]);mediaBox.current?.scrollIntoView({behavior:'smooth'})}}>Go to {clock(t.time)} <ArrowRight size={14}/></button>}
-            </div>
-          })}
+              {review.ai&&<AiVerdicts text={review.ai.text} onJump={sec=>{
+                const hitAi=aiItems.find(a=>a.time===sec)
+                const nearestMoment=hitAi || moments.reduce((best,m)=>!best||Math.abs(m.time-sec)<Math.abs(best.time-sec)?m:best,null)
+                if(nearestMoment) select(nearestMoment.id)
+                jumpToSec(sec)
+              }}/>}
+              <p>Get direct coaching on your {p.role==='JUNGLE'?'first clear':'first 3 waves'} and key timestamps using your full map state, climb trends, and matchup.</p>
+              {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
+              <div className="row actions">
+                <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>{review.ai?'Re-run AI review':`Review ${clip?.start!=null?'match VOD':'highlight'}`}</button>
+                <button className="secondary" disabled={locked||!clip} onClick={async()=>{
+                  setBusy(true)
+                  try{
+                    const pack=await desktop.prepareWebPack(id,p.id,clip.start==null?video:undefined)
+                    setWebPack(pack)
+                    report('Copied match snapshot sheet to clipboard! Paste into your web chat, then click Copy prompt.')
+                  }catch(e){report(e.message)}
+                  finally{setBusy(false)}
+                }}><ClipboardCopy size={16}/>Copy for Web Chat</button>
+              </div>
+              {webPack&&<div className="tip">
+                <small>Web chat snapshot pack ready — paste into ChatGPT, Claude, or Gemini web:</small>
+                <div className="row actions">
+                  <button className="link" onClick={()=>desktop.copyWebPack(id,'image').then(()=>report('Contact sheet image copied to clipboard.')).catch(e=>report(e.message))}><Image size={15}/>1. Copy image</button>
+                  <button className="link" onClick={()=>desktop.copyWebPack(id,'prompt',webPack.prompt).then(()=>report('Coaching prompt copied to clipboard.')).catch(e=>report(e.message))}><Copy size={15}/>2. Copy prompt</button>
+                  <button className="link muted" onClick={()=>desktop.copyWebPack(id,'show').catch(e=>report(e.message))}><FolderOpen size={15}/>Show file</button>
+                </div>
+              </div>}
+            </>:<div>
+              <h2><Sparkles size={19}/>AI Coach review</h2>
+              <p>Open any of your own matches with a VOD loaded to generate timestamped AI verdicts, or switch to <strong>Breakdown &amp; Climb</strong> to explore sample takeaways.</p>
+            </div>)}
+
+            {consoleTab==='breakdown'&&<>
+              {matchClimb&&<div className="consoleSection">
+                <div className="between" style={{flexWrap:'wrap',gap:8}}>
+                  <h2><Compass size={19}/>This match vs. your climb trends</h2>
+                  <div className="row">
+                    <span className={'verdictBadge '+(matchClimb.verdict==='good'?'good':matchClimb.verdict==='bad'?'bad':'')}>{matchClimb.badge}</span>
+                    {matchClimb.currentRank&&matchClimb.currentRank!=='Unranked'&&<small>{matchClimb.currentRank} → <strong>{matchClimb.targetRank}</strong></small>}
+                  </div>
+                </div>
+                <p className="climbMatchHeadline">{matchClimb.headline}</p>
+                {matchClimb.items.map(item=>{
+                  const cls=item.status==='improved'?'good':item.status==='worse'?'bad':''
+                  const Icon=item.status==='improved'?TrendingUp:item.status==='worse'?TrendingDown:Target
+                  const tag=item.status==='improved'?'Improved vs trend':item.status==='worse'?'Recurring habit':'Matchup intel'
+                  return <div key={item.label} className={'tip verdictCard '+cls}>
+                    <div className="verdictHead">
+                      <span className={'verdictBadge '+cls}><Icon size={11}/>&nbsp;{tag}</span>
+                      <h3>{item.label}</h3>
+                    </div>
+                    <p>{item.detail}</p>
+                  </div>
+                })}
+                {matchClimb.nextQueueGoal&&<div className="nextQueueBar"><strong>Climb check before next queue:</strong> {matchClimb.nextQueueGoal}</div>}
+              </div>}
+              <div className={matchClimb?'consoleSection split':''}>
+                <div className="between"><h2><Lightbulb size={19}/>Coaching breakdown</h2><small>What went right &amp; wrong</small></div>
+                {game.tips.map(t=>{
+                  const v=t.verdict||'note'
+                  const badge=v==='good'?'What went right':v==='bad'?'Mistake':'Takeaway'
+                  return <div className={'tip verdictCard '+v} key={t.title}>
+                    <div className="verdictHead"><span className={'verdictBadge '+v}>{badge}</span><h3>{t.title}</h3></div>
+                    <p>{t.body}</p>
+                    {t.time!=null&&<button className="link" onClick={()=>{chooseFilter('all');selectMoment(moments.find(m=>m.time===t.time)||moments[0]);mediaBox.current?.scrollIntoView({behavior:'smooth'})}}>Go to {clock(t.time)} <ArrowRight size={14}/></button>}
+                  </div>
+                })}
+              </div>
+            </>}
+
+            {consoleTab==='matchup'&&<>
+              <div className="between" style={{flexWrap:'wrap',gap:8}}>
+                <h2><Target size={19}/>Matchup &amp; build intel</h2>
+                <div className="row">
+                  {opgg?.matchup?.lolalyticsBuildUrl&&<a className="link" href={opgg.matchup.lolalyticsBuildUrl} target="_blank" rel="noreferrer">Lolalytics Build <ExternalLink size={13}/></a>}
+                  {opgg?.profileUrl&&<a className="link" href={opgg.profileUrl} target="_blank" rel="noreferrer">OP.GG Profile <ExternalLink size={13}/></a>}
+                  {!opgg?.match&&!opgg?.matchup&&<button className="link" onClick={()=>modal('sync')}>Sync OP.GG <ArrowRight size={13}/></button>}
+                </div>
+              </div>
+              {opgg?.match&&<div className="verdictCard good" style={{borderLeftColor:'var(--gold)'}}>
+                <div className="verdictHead">
+                  {opgg.match.opScore!=null&&<span className={'verdictBadge '+(opgg.match.opRank<=3?'good':opgg.match.opRank>=8?'bad':'')}>OP Score {opgg.match.opScore}/10{opgg.match.opRank?` · #${opgg.match.opRank} in lobby`:''}</span>}
+                  {opgg.match.averageTier&&<span className="verdictBadge">{opgg.match.averageTier} Avg</span>}
+                  {opgg.match.controlWards!=null&&<span className={'verdictBadge '+(opgg.match.controlWards===0?'bad':'good')}>{opgg.match.controlWards} Control {opgg.match.controlWards===1?'Ward':'Wards'}</span>}
+                </div>
+                {opgg.match.items?.length>0&&<p><strong>Your build:</strong> {opgg.match.items.join(' · ')}</p>}
+                {(opgg.match.peakMinute!=null||opgg.match.objectives?.towers!=null)&&<small>
+                  {opgg.match.peakMinute!=null&&`Impact peaked at ${opgg.match.peakMinute}:00 (${opgg.match.peakScore})`}
+                  {opgg.match.dipMinute!=null&&` · dipped at ${opgg.match.dipMinute}:00 (${opgg.match.dipScore})`}
+                  {opgg.match.objectives?.dragons!=null&&` · Team objectives: ${opgg.match.objectives.dragons} Drakes, ${opgg.match.objectives.barons??0} Barons, ${opgg.match.objectives.towers??0} Towers`}
+                </small>}
+              </div>}
+              {opgg?.matchup&&<div className="verdictCard">
+                <div className="verdictHead">
+                  <span className="verdictBadge">{names(p.champion)}{opgg.matchup.opponent?' vs '+names(opgg.matchup.opponent):''}</span>
+                  {opgg.matchup.champWinRate!=null&&<span className="verdictBadge">{opgg.matchup.champWinRate}% Patch WR{opgg.matchup.champTier?` · Tier ${opgg.matchup.champTier}`:''}</span>}
+                  {opgg.matchup.laneAdvantage&&<span className={'verdictBadge '+(opgg.matchup.laneAdvantage.toLowerCase()===p.champion.toLowerCase()?'good':'bad')}>{opgg.matchup.laneAdvantage} lane edge</span>}
+                </div>
+                {opgg.matchup.tip&&<p><strong>Counter-play:</strong> {opgg.matchup.tip}</p>}
+                {opgg.matchup.coreItems?.length>0&&<p><strong>Meta core{opgg.matchup.coreWinRate?` (${opgg.matchup.coreWinRate}% WR)`:''}:</strong> {opgg.matchup.coreItems.join(' → ')}{opgg.matchup.boots?' · '+opgg.matchup.boots:''}</p>}
+                {(opgg.matchup.keystone||opgg.matchup.skillOrder)&&<small>
+                  {opgg.matchup.keystone&&`Runes: ${opgg.matchup.runesPrimary.join(' / ')}`}
+                  {opgg.matchup.skillOrder&&` · Skill max: ${opgg.matchup.skillOrder}`}
+                </small>}
+              </div>}
+              {!opgg?.match&&playerItems.length>0&&<div className="verdictCard">
+                <div className="verdictHead">
+                  <span className="verdictBadge">{names(p.champion)} Final Build</span>
+                  {p.gold!=null&&<span className="verdictBadge">{fmtK(p.gold)} Gold</span>}
+                </div>
+                <div className="sbItems" style={{marginTop:10}}>
+                  {playerItems.map((itemId,idx)=><img key={idx} className="sbItem" src={itemUrl(itemId,ddVer)} alt="" loading="lazy"
+                    onError={e=>{if(!e.currentTarget.dataset.fb){e.currentTarget.dataset.fb='1';e.currentTarget.src=itemUrl(itemId,DD_FALLBACK)}else{e.currentTarget.style.visibility='hidden'}}}/>)}
+                </div>
+              </div>}
+              {!opgg?.match&&!opgg?.matchup&&<p>Connect your Riot ID via OP.GG to unlock lane counter-play tips, meta core item win rates, and lobby OP Scores.</p>}
+            </>}
+          </div>
         </section>
-        {opgg&&(opgg.match||opgg.matchup)&&<section className="panel coach">
-          <div className="between">
-            <h2><Target size={19}/>OP.GG &amp; Lolalytics matchup intel</h2>
-            <div className="row">
-              {opgg.matchup?.lolalyticsBuildUrl&&<a className="link" href={opgg.matchup.lolalyticsBuildUrl} target="_blank" rel="noreferrer">Lolalytics Build <ExternalLink size={13}/></a>}
-              {opgg.profileUrl&&<a className="link" href={opgg.profileUrl} target="_blank" rel="noreferrer">OP.GG Profile <ExternalLink size={13}/></a>}
-            </div>
-          </div>
-          {opgg.match&&<div className="verdictCard good" style={{borderLeftColor:'var(--gold)'}}>
-            <div className="verdictHead">
-              {opgg.match.opScore!=null&&<span className={'verdictBadge '+(opgg.match.opRank<=3?'good':opgg.match.opRank>=8?'bad':'')}>OP Score {opgg.match.opScore}/10{opgg.match.opRank?` · #${opgg.match.opRank} in lobby`:''}</span>}
-              {opgg.match.averageTier&&<span className="verdictBadge">{opgg.match.averageTier} Avg</span>}
-              {opgg.match.controlWards!=null&&<span className={'verdictBadge '+(opgg.match.controlWards===0?'bad':'good')}>{opgg.match.controlWards} Control {opgg.match.controlWards===1?'Ward':'Wards'}</span>}
-            </div>
-            {opgg.match.items?.length>0&&<p><strong>Your build:</strong> {opgg.match.items.join(' · ')}</p>}
-            {(opgg.match.peakMinute!=null||opgg.match.objectives?.towers!=null)&&<small>
-              {opgg.match.peakMinute!=null&&`Impact peaked at ${opgg.match.peakMinute}:00 (${opgg.match.peakScore})`}
-              {opgg.match.dipMinute!=null&&` · dipped at ${opgg.match.dipMinute}:00 (${opgg.match.dipScore})`}
-              {opgg.match.objectives?.dragons!=null&&` · Team objectives: ${opgg.match.objectives.dragons} Drakes, ${opgg.match.objectives.barons??0} Barons, ${opgg.match.objectives.towers??0} Towers`}
-            </small>}
-          </div>}
-          {opgg.matchup&&<div className="verdictCard">
-            <div className="verdictHead">
-              <span className="verdictBadge">{names(p.champion)}{opgg.matchup.opponent?' vs '+names(opgg.matchup.opponent):''}</span>
-              {opgg.matchup.champWinRate!=null&&<span className="verdictBadge">{opgg.matchup.champWinRate}% Patch WR{opgg.matchup.champTier?` · Tier ${opgg.matchup.champTier}`:''}</span>}
-              {opgg.matchup.laneAdvantage&&<span className={'verdictBadge '+(opgg.matchup.laneAdvantage.toLowerCase()===p.champion.toLowerCase()?'good':'bad')}>{opgg.matchup.laneAdvantage} lane edge</span>}
-            </div>
-            {opgg.matchup.tip&&<p><strong>Counter-play:</strong> {opgg.matchup.tip}</p>}
-            {opgg.matchup.coreItems?.length>0&&<p><strong>Meta core{opgg.matchup.coreWinRate?` (${opgg.matchup.coreWinRate}% WR)`:''}:</strong> {opgg.matchup.coreItems.join(' → ')}{opgg.matchup.boots?' · '+opgg.matchup.boots:''}</p>}
-            {(opgg.matchup.keystone||opgg.matchup.skillOrder)&&<small>
-              {opgg.matchup.keystone&&`Runes: ${opgg.matchup.runesPrimary.join(' / ')}`}
-              {opgg.matchup.skillOrder&&` · Skill max: ${opgg.matchup.skillOrder}`}
-            </small>}
-          </div>}
-        </section>}
-        {!demo&&<section className="panel coach">
-          <div className="between"><h2><Sparkles size={19}/>AI review</h2>
-            <div className="row">
-              <button className="link" onClick={()=>modal('settings')} title={tools?.vision?`AI model: ${tools.vision.model}`:'Configure AI model'}><Settings2 size={15}/>Model</button>
-              <button className="icon" onClick={checkTools} title="Refresh AI status"><RefreshCw size={16}/></button>
-            </div>
-          </div>
-          {review.ai&&<AiVerdicts text={review.ai.text} onJump={sec=>{
-            const hitAi=aiItems.find(a=>a.time===sec)
-            const nearestMoment=hitAi || moments.reduce((best,m)=>!best||Math.abs(m.time-sec)<Math.abs(best.time-sec)?m:best,null)
-            if(nearestMoment) select(nearestMoment.id)
-            jumpToSec(sec)
-          }}/>}
-          <p>Get direct coaching on your {p.role==='JUNGLE'?'first clear':'first 3 waves'} and key clips using your full map state, climb trends, and matchup.</p>
-          {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
-          <div className="row actions">
-            <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>Review {clip?.start!=null?'clips':'highlight'}</button>
-            <button className="secondary" disabled={locked||!clip} onClick={async()=>{
-              setBusy(true)
-              try{
-                const pack=await desktop.prepareWebPack(id,p.id,clip.start==null?video:undefined)
-                setWebPack(pack)
-                report('Copied match snapshot sheet to clipboard! Paste into your web chat, then click Copy prompt.')
-              }catch(e){report(e.message)}
-              finally{setBusy(false)}
-            }}><ClipboardCopy size={16}/>Copy for Web Chat</button>
-          </div>
-          {webPack&&<div className="tip">
-            <small>Web chat snapshot pack ready — paste into ChatGPT, Claude, or Gemini web:</small>
-            <div className="row actions">
-              <button className="link" onClick={()=>desktop.copyWebPack(id,'image').then(()=>report('Contact sheet image copied to clipboard.')).catch(e=>report(e.message))}><Image size={15}/>1. Copy image</button>
-              <button className="link" onClick={()=>desktop.copyWebPack(id,'prompt',webPack.prompt).then(()=>report('Coaching prompt copied to clipboard.')).catch(e=>report(e.message))}><Copy size={15}/>2. Copy prompt</button>
-              <button className="link muted" onClick={()=>desktop.copyWebPack(id,'show').catch(e=>report(e.message))}><FolderOpen size={15}/>Show file</button>
-            </div>
-          </div>}
-        </section>}
       </div>
       <aside>
         <section className="panel timeline">
           <div className="panelHead between"><h2>Highlights</h2><Select label="Highlight type" value={filter} change={chooseFilter} options={filters}/></div>
-          <div className="timeStats"><Clock3 size={15}/> {clock(game.reviewSeconds)} to review · {Math.round(100*(1-game.reviewSeconds/game.duration))}% shorter</div>
           <div className="eventList">
-            {allMoments.filter(m=>filter==='all'||m.kind===filter).map(m=>{
+            {visibleMoments.map(m=>{
               const Icon=(kinds[m.kind]||kinds.opening)[1]
               const v=m.verdict||'mixed'
               return <button key={m.id} className={'event '+m.kind+' v-'+v+(active.id===m.id?' picked':'')} onClick={()=>selectMoment(m)}>
@@ -608,18 +799,15 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               </button>
             })}
           </div>
-          <p className="hint">{game.hasTimeline?'Click any highlight to see explicitly what went right or wrong, whether a fight/trade was worth taking, and wave/farm calls.':'Only the opening is available without a verified timeline.'}
-            {!demo&&data.hasKey&&<button className="link" disabled={locked} onClick={addTimeline}>Fetch Riot timeline</button>}</p>
-          <button className="link more" onClick={()=>{
-            desktop.exportHighlights(id,JSON.stringify({id,champion:p.champion,clips:game.clips,moments},null,2))
-              .then(r=>{if(!r.canceled)report('Highlight timestamps exported.')})
-              .catch(e=>report(e.message))
-          }}><Download size={14}/>Export clip times</button>
+          {!game.hasTimeline&&!demo&&data.hasKey&&<button className="link more" disabled={locked} onClick={addTimeline}>Fetch Riot timeline</button>}
         </section>
-        {!demo&&<section className="panel coach"><h2>My notes</h2>
-          <textarea rows="4" maxLength={5000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="What will you practice next game?"/>
-          <div className="between"><button className="secondary" onClick={()=>edit({notes})}><Save size={15}/>Save notes</button>
-          {next&&<button className="link" onClick={()=>open(next)}>Next game<ArrowRight size={15}/></button>}</div>
+        {!demo&&<section className="panel coach">
+          <div className="between">
+            <h2>My notes</h2>
+            <small className={'noteState '+noteStatus}>{noteStatus==='saving'?'Saving…':noteStatus==='saved'?'✓ Saved':'Auto-saves'}</small>
+          </div>
+          <textarea rows="4" maxLength={5000} value={notes} onChange={e=>onNotesChange(e.target.value)} onBlur={()=>{clearTimeout(noteTimerRef.current);saveNotesQuietly(notes)}} placeholder="What will you practice next game?"/>
+          {next&&<div className="between"><span/><button className="link" onClick={()=>open(next)}>Next game<ArrowRight size={15}/></button></div>}
         </section>}
       </aside>
     </div>

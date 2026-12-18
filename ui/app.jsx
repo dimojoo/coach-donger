@@ -42,7 +42,7 @@ function Header({data,page,go,modal,winState,winAct}) {
           {upd?.status==='downloaded'&&<button className="updatePill ready" onClick={()=>modal('settings')} title={upd.message}><Download size={13}/><span>Restart to Update</span></button>}
           {upd?.status==='available'&&<button className="updatePill" onClick={()=>modal('settings')} title={upd.message}><Download size={13}/><span>Update {upd.availableVersion?'v'+upd.availableVersion:''}</span></button>}
           {upd?.status==='downloading'&&<button className="updatePill" onClick={()=>modal('settings')} title={upd.message}><Spinner/><span>{Math.round((upd.progress||0)*100)}%</span></button>}
-          {job?.status==='running'&&<button className="recPill busy" onClick={()=>go('match/'+job.id)} title={job.message}><Spinner/><span>{job.kind==='vision'?'AI Review':'Replay'} · {jobPct}%</span></button>}
+          {job?.status==='running'&&<button className="recPill busy" onClick={()=>go('reviews/'+job.id)} title={job.message}><Spinner/><span>{job.kind==='vision'?'AI Review':'Replay'} · {jobPct}%</span></button>}
           {rec?.status==='recording'&&<button className="recPill" onClick={()=>modal('settings')} title={rec.message}><i/><span>REC{rec.champion?' · '+rec.champion:''}</span></button>}
           {(rec?.status==='finalizing'||rec?.status==='slicing')&&<button className="recPill busy" onClick={()=>modal('settings')} title={rec.message}><Spinner/><span>Slicing MP4</span></button>}
           <button className="connection" onClick={()=>modal('settings')} title={data.watch.message}>
@@ -116,7 +116,6 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
   const [auto,setAuto]=useState(data.settings.auto)
   const [includeCasualModes,setIncludeCasualModes]=useState(!!data.settings.includeCasualModes)
   const [autoRecord,setAutoRecord]=useState(data.settings.autoRecord!==false)
-  const [deleteRawRecording,setDeleteRawRecording]=useState(data.settings.deleteRawRecording!==false)
   const [installDir,setInstallDir]=useState(data.config?.league?.installDir || '')
   const [updateFeedUrl,setUpdateFeedUrl]=useState(data.config?.updates?.feedUrl || '')
   const [autoCheckUpdates,setAutoCheckUpdates]=useState(data.config?.updates?.autoCheck!==false)
@@ -185,51 +184,15 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
   })
   return <Modal title={{settings:'Settings',sync:'Sync match history',import:'Import match'}[kind]} close={close}>
     {kind==='settings'?<>
-      <div className="config"><div><h3>Auto-record live matches</h3><p>Saves highlight clips automatically while you play ({data.recorder?.encoder || 'detecting…'}).</p></div>
-        <button className={'switch '+(autoRecord?'enabled':'')} role="switch" aria-label="Auto-record live matches" aria-checked={autoRecord} onClick={()=>setAutoRecord(!autoRecord)}><span/></button></div>
-      <div className="config"><div><h3>Clean up full recordings</h3><p>Deletes the full raw recording once your highlight clips are saved.</p></div>
-        <button className={'switch '+(deleteRawRecording?'enabled':'')} role="switch" aria-label="Delete raw recording after slicing" aria-checked={deleteRawRecording} onClick={()=>setDeleteRawRecording(!deleteRawRecording)}><span/></button></div>
+      <div className="config"><div><h3>Auto-record live matches</h3><p>Saves full-game VODs automatically while you play ({data.recorder?.encoder || 'detecting…'}).</p></div>
+        <button type="button" className={'switch '+(autoRecord?'enabled':'')} role="switch" aria-label="Auto-record live matches" aria-checked={autoRecord} onClick={()=>setAutoRecord(!autoRecord)}><span/></button></div>
       <div className="config"><div><h3>Pre-download past replays</h3><p>Off by default to save CPU &amp; disk. Replays load when you click a match.</p></div>
-        <button className={'switch '+(auto?'enabled':'')} role="switch" aria-label="Automatic downloads" aria-checked={auto} onClick={()=>setAuto(!auto)}><span/></button></div>
+        <button type="button" className={'switch '+(auto?'enabled':'')} role="switch" aria-label="Automatic downloads" aria-checked={auto} onClick={()=>setAuto(!auto)}><span/></button></div>
       <div className="config"><div><h3>Include ARAM &amp; Normal games</h3><p>Off by default (Ranked Solo/Duo &amp; Flex only). Turn on to also review ARAM and Normal games.</p></div>
         <button type="button" className={'switch '+(includeCasualModes?'enabled':'')} role="switch" aria-label="Include ARAM and Normal games" aria-checked={includeCasualModes} onClick={()=>setIncludeCasualModes(!includeCasualModes)}><span/></button></div>
       <div className="config"><div><h3>VOD &amp; replay storage limit</h3><p>Keeps the newest {keep} games of VODs &amp; replays ({data.stored} replays stored)</p></div>
         <Select label="Replay limit" options={[3,5,10].map(n=>[n,n+' games'])} value={keep} change={v=>setKeep(Number(v))}/></div>
-      <p>VOD MP4s and auto-downloaded replays older than this limit are automatically deleted to save disk space. Your match stats, AI reviews, and notes always stay saved.</p>
-      <div className="aiBox">
-        <div className="between">
-          <h3><FolderOpen size={16}/>League folder &amp; config.json</h3>
-          <button type="button" className="link" onClick={()=>desktop.openConfig().then(()=>report('Opened config.json in Explorer.')).catch(e=>report(e.message))}><FolderOpen size={14}/>Open config.json</button>
-        </div>
-        <label>League of Legends install folder <small>(leave blank to auto-detect on any drive)</small>
-          <div className="row">
-            <input value={installDir} onChange={e=>setInstallDir(e.target.value)} placeholder={`Auto-detected: ${data.detectedInstallDir || 'C:/Riot Games/League of Legends'}`}/>
-            <button type="button" className="secondary" onClick={()=>desktop.pickLeagueDir().then(r=>{if(!r.canceled){setInstallDir(r.folder);reload()}}).catch(e=>report(e.message))}>Browse</button>
-          </div>
-        </label>
-        <small>All preferences are saved to <code>config.json</code>. API keys stay encrypted locally with Windows DPAPI.</small>
-      </div>
-      <div className="aiBox">
-        <div className="between">
-          <h3><CloudDownload size={16}/>App updates <small>v{upd.version || '1.0.0'}</small></h3>
-          <button type="button" className="link" disabled={busy||upd.status==='checking'||upd.status==='downloading'} onClick={()=>run(async()=>{
-            const s=await desktop.checkUpdate()
-            await reload()
-            if(s?.message) setMsg(s.message)
-          })}>{upd.status==='checking'?<Spinner/>:<RefreshCw size={14}/>}Check now</button>
-        </div>
-        <p>{upd.message || 'Check for new releases from your GitHub repo or HTTPS update server.'}</p>
-        {upd.status==='downloading'&&<progress className="wide" value={upd.progress||0} max={1}/>}
-        {upd.status==='available'&&<button type="button" className="primary wide" disabled={busy} onClick={()=>run(async()=>{await desktop.downloadUpdate();await reload()})}><Download size={16}/>Download update v{upd.availableVersion}</button>}
-        {upd.status==='downloaded'&&<button type="button" className="primary wide" disabled={busy} onClick={()=>run(async()=>{await desktop.installUpdate()})}><Download size={16}/>Restart &amp; install v{upd.availableVersion}</button>}
-        <label>Update feed URL or GitHub repo <small>(saved in config.json)</small>
-          <input value={updateFeedUrl} onChange={e=>setUpdateFeedUrl(e.target.value)} placeholder="https://github.com/owner/repo or https://host/releases/"/>
-        </label>
-        <div className="config"><div><h3>Check for updates on startup</h3><p>Checks automatically once an update feed URL is configured.</p></div>
-          <button type="button" className={'switch '+(autoCheckUpdates?'enabled':'')} role="switch" aria-label="Check for updates on startup" aria-checked={autoCheckUpdates} onClick={()=>setAutoCheckUpdates(!autoCheckUpdates)}><span/></button></div>
-        <div className="config"><div><h3>Download updates automatically</h3><p>Downloads in the background when a new version is published.</p></div>
-          <button type="button" className={'switch '+(autoDownloadUpdates?'enabled':'')} role="switch" aria-label="Download updates automatically" aria-checked={autoDownloadUpdates} onClick={()=>setAutoDownloadUpdates(!autoDownloadUpdates)}><span/></button></div>
-      </div>
+      <small>Older MP4 VODs and auto-downloaded replays are pruned automatically. Match stats, AI verdicts, and notes always stay saved.</small>
       <div className="aiBox">
         <h3><Sparkles size={16}/>AI reviewer</h3>
         <p>Use Ollama locally by default, connect your signed-in ChatGPT / Claude / Gemini subscription CLI, or enter an API key.</p>
@@ -275,13 +238,53 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
           <small>Encrypted locally on this PC with Windows Data Protection (DPAPI).</small>
         </label>}
       </div>
-      <div className="notice"><Radio size={17}/><div><b>{data.watch.phase || 'Client status'}</b><p>{data.watch.message}</p></div></div>
-      {data.errors.map(e=><p key={e}>{e}</p>)}
-      <Tools tools={liveTools}/>
-      <div className="between"><button className="link muted" disabled={busy} onClick={()=>run(async()=>{await desktop.quit()})}><Power size={15}/>Quit Coach Donger</button>
-        <button className="primary" disabled={busy} onClick={()=>run(async()=>{
+      <div className="aiBox">
+        <div className="between">
+          <h3><CloudDownload size={16}/>App updates <small>v{upd.version || '1.0.0'}</small></h3>
+          <button type="button" className="link" disabled={busy||upd.status==='checking'||upd.status==='downloading'} onClick={()=>run(async()=>{
+            const s=await desktop.checkUpdate()
+            await reload()
+            if(s?.message) setMsg(s.message)
+          })}>{upd.status==='checking'?<Spinner/>:<RefreshCw size={14}/>}Check now</button>
+        </div>
+        <p>{upd.message || 'Automatically checks for new Coach Donger releases.'}</p>
+        {upd.status==='downloading'&&<progress className="wide" value={upd.progress||0} max={1}/>}
+        {upd.status==='available'&&<button type="button" className="primary wide" disabled={busy} onClick={()=>run(async()=>{await desktop.downloadUpdate();await reload()})}><Download size={16}/>Download update v{upd.availableVersion}</button>}
+        {upd.status==='downloaded'&&<button type="button" className="primary wide" disabled={busy} onClick={()=>run(async()=>{await desktop.installUpdate()})}><Download size={16}/>Restart &amp; install v{upd.availableVersion}</button>}
+        <div className="config"><div><h3>Check for updates on startup</h3><p>Notifies you when a new release is available.</p></div>
+          <button type="button" className={'switch '+(autoCheckUpdates?'enabled':'')} role="switch" aria-label="Check for updates on startup" aria-checked={autoCheckUpdates} onClick={()=>setAutoCheckUpdates(!autoCheckUpdates)}><span/></button></div>
+        <div className="config"><div><h3>Download updates automatically</h3><p>Downloads in the background when a new version is published.</p></div>
+          <button type="button" className={'switch '+(autoDownloadUpdates?'enabled':'')} role="switch" aria-label="Download updates automatically" aria-checked={autoDownloadUpdates} onClick={()=>setAutoDownloadUpdates(!autoDownloadUpdates)}><span/></button></div>
+      </div>
+      <details className="advBox">
+        <summary className="advSummary">
+          <span className="row" style={{gap:8}}><Settings2 size={15}/>Advanced &amp; Diagnostics</span>
+          <ChevronRight size={15} className="advChevron"/>
+        </summary>
+        <div className="advBody">
+          <div className="between">
+            <h3><FolderOpen size={15}/>League path &amp; config</h3>
+            <button type="button" className="link" onClick={()=>desktop.openConfig().then(()=>report('Opened config.json in Explorer.')).catch(e=>report(e.message))}><FolderOpen size={14}/>Open config.json</button>
+          </div>
+          <label>League of Legends install folder <small>(leave blank to auto-detect)</small>
+            <div className="row">
+              <input value={installDir} onChange={e=>setInstallDir(e.target.value)} placeholder={`Auto-detected: ${data.detectedInstallDir || 'C:/Riot Games/League of Legends'}`}/>
+              <button type="button" className="secondary" onClick={()=>desktop.pickLeagueDir().then(r=>{if(!r.canceled){setInstallDir(r.folder);reload()}}).catch(e=>report(e.message))}>Browse</button>
+            </div>
+          </label>
+          <label>Update feed URL or GitHub repo
+            <input value={updateFeedUrl} onChange={e=>setUpdateFeedUrl(e.target.value)} placeholder="https://github.com/owner/repo or https://host/releases/"/>
+          </label>
+          <div className="notice"><Radio size={17}/><div><b>{data.watch.phase || 'Client status'}</b><p>{data.watch.message}</p></div></div>
+          {data.errors.map(e=><p key={e}>{e}</p>)}
+          <Tools tools={liveTools}/>
+        </div>
+      </details>
+      {msg&&<p role="status" className="notice">{msg}</p>}
+      <div className="between modalActions"><button type="button" className="link muted" disabled={busy} onClick={()=>run(async()=>{await desktop.quit()})}><Power size={15}/>Quit Coach Donger</button>
+        <button type="button" className="primary" disabled={busy} onClick={()=>run(async()=>{
           const clearKeys=Object.entries(clearedKeys).filter(([,v])=>v).map(([k])=>k)
-          await api('settings',{keep,auto,includeCasualModes,autoRecord,deleteRawRecording,installDir,updates:{feedUrl:updateFeedUrl,autoCheck:autoCheckUpdates,autoDownload:autoDownloadUpdates},ai:{provider:aiProvider,models:aiModels,customUrl,apiKeys,clearKeys}})
+          await api('settings',{keep,auto,includeCasualModes,autoRecord,installDir,updates:{feedUrl:updateFeedUrl,autoCheck:autoCheckUpdates,autoDownload:autoDownloadUpdates},ai:{provider:aiProvider,models:aiModels,customUrl,apiKeys,clearKeys}})
           await reload()
           await checkTools?.()
           close()
@@ -342,7 +345,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
         <button className="secondary wide" disabled={busy||(!data.hasKey&&!riotApiKey.trim())||start===null} onClick={sync}>{busy?<Spinner/>:<CloudDownload size={17}/>}{start?`Sync next ${input.batch} games from Riot (offset ${start})`:`Sync ${input.batch} games from Riot`}</button>
       </div>
     </>}
-    {msg&&<p role="status" className="notice">{msg}</p>}
+    {kind!=='settings'&&msg&&<p role="status" className="notice">{msg}</p>}
   </Modal>
 }
 
@@ -442,7 +445,7 @@ function App(){
               <progress value={job.progress||0} max={1}/>
               <span>{pct}%</span>
             </div>
-            {job.id!==id&&<button className="link" onClick={()=>go('match/'+job.id)}>View match</button>}
+            {job.id!==id&&<button className="link" onClick={()=>go('reviews/'+job.id)}>View match</button>}
             <button className="link muted" onClick={()=>api('cancel',{}).catch(e=>report(e.message))}>Cancel</button>
           </div>
         })()}
@@ -450,7 +453,11 @@ function App(){
           <Overview {...{data,page,go,open,modal,refresh,checking,toggleCasual}}/>}
         {data&&sheet&&<Sheet key={sheet} {...{data,modal,open,reload,report,tools,checkTools}} kind={sheet} stop={()=>setStopped(true)}/>}
       </main>
-      <footer className="container">Coach Donger is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</footer>
+      <footer className="container appFooter">
+        <b>Powered by OP.GG &amp; Lolalytics</b>
+        <span className="footerDot">·</span>
+        <span>Coach Donger is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</span>
+      </footer>
     </div>
     {toast&&<button className="toast" role="status" onClick={()=>report('')}>{toast} <X size={16}/></button>}
   </div>

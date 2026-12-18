@@ -279,7 +279,7 @@ function HistoryList({games,open,all,page,go,modal,keep=10,includeCasual=false,o
   </section>
 }
 
-function Focus({games,climb,open}) {
+function Focus({games,climb,open,go}) {
   const topPlan=climb?.climbPlan?.[0]
   if(topPlan){
     return <section className="panel focus">
@@ -289,7 +289,10 @@ function Focus({games,climb,open}) {
         <h3 style={{margin:0}}>{topPlan.title}</h3>
       </div>
       <p style={{marginTop:8}}>{topPlan.body}</p>
-      {topPlan.vodLink && <button className="link" onClick={()=>open({id:topPlan.vodLink.id},topPlan.vodLink.kind)}>{topPlan.vodLink.label}<ArrowUpRight size={16}/></button>}
+      <div className="between" style={{flexWrap:'wrap',gap:10}}>
+        {topPlan.vodLink && <button className="link" onClick={()=>open({id:topPlan.vodLink.id},topPlan.vodLink.kind)}>{topPlan.vodLink.label}<ArrowUpRight size={16}/></button>}
+        {go && <button className="link muted" onClick={()=>go('trends')}>Full climb roadmap <ArrowRight size={14}/></button>}
+      </div>
     </section>
   }
   const timed=games.filter(g=>g.hasTimeline)
@@ -305,7 +308,7 @@ function Focus({games,climb,open}) {
       ? `Bring CS pace up (${avgCs.toFixed(1)}/min)`
       : 'Clean early laning discipline'
   return <section className="panel focus">
-    <div className="focusHead"><span className="target"><Crosshair size={19}/></span><h2>Coaching focus</h2></div>
+    <div className="focusHead"><span className="target"><Crosshair size={19}/></span><h2>#1 Climb focus</h2></div>
     <div className="verdictHead" style={{marginTop:14}}>
       <span className={'verdictBadge '+(isMistake?'bad':'good')}>{isMistake?'Top mistake':'Strength'}</span>
       <h3 style={{margin:0}}>{title}</h3>
@@ -313,7 +316,10 @@ function Focus({games,climb,open}) {
     <p style={{marginTop:8}}>{early.length?<React.Fragment>You died before 10 minutes in <strong>{early.length} of {timed.length} games</strong>, giving away early XP and wave control. Backing off 5–10 seconds earlier when river is unwarded is your biggest win-rate fix.</React.Fragment>:
       (avgCs!=null && avgCs<5.8)?`You avoided early deaths, but averaged ${avgCs.toFixed(1)} CS/min across ${csRows.length} games — catch crashing side-lane waves before grouping mid.`:
       'Zero pre-10-minute deaths across your tracked games — you consistently protect your early laning curve and hit mid-game on schedule.'}</p>
-    {first && <button className="link" onClick={()=>open(first,target)}>{early.length?'Watch earliest death':'Watch opening'}<ArrowUpRight size={16}/></button>}
+    <div className="between" style={{flexWrap:'wrap',gap:10}}>
+      {first && <button className="link" onClick={()=>open(first,target)}>{early.length?'Watch earliest death':'Watch opening'}<ArrowUpRight size={16}/></button>}
+      {go && <button className="link muted" onClick={()=>go('trends')}>Full climb roadmap <ArrowRight size={14}/></button>}
+    </div>
   </section>
 }
 
@@ -430,7 +436,7 @@ export function Overview({data,page,go,open,modal,refresh,checking,toggleCasual}
       <button className="secondary" onClick={()=>modal('import')}><Plus size={18}/>Import file</button></div>
     </div>
     {!reviewing&&hasAnyData&&<Summary stats={stats} games={games} open={open} opgg={data.opgg} climb={climb} modal={modal}/>}
-    {!reviewing&&climb?.hasData&&(climb.deltas?.length>0||climb.climbPlan?.length>0)&&<ClimbRoadmap climb={climb} opgg={data.opgg} open={open} modal={modal} compact={!trends}/>}
+    {trends&&climb?.hasData&&(climb.deltas?.length>0||climb.climbPlan?.length>0)&&<ClimbRoadmap climb={climb} opgg={data.opgg} open={open} modal={modal}/>}
     {reviewing&&<div className="row libraryControls"><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Search champion, opponent, role or match ID"/><button className="secondary" onClick={()=>modal('sync')}>Sync OP.GG &amp; Riot history</button></div>}
     {!reviewing&&!hasAnyData&&(!data.watch?.checked || checking ? <section className="panel empty"><Spinner/><h2>Scanning League of Legends files…</h2>
       <p>Reading replays from Documents\League of Legends\Replays and checking the League client.</p></section> :
@@ -459,10 +465,9 @@ export function Overview({data,page,go,open,modal,refresh,checking,toggleCasual}
           <div className="segments">{games.slice(0,data.settings.keep).map(g=><span key={g.id} className={g.reviewed?'complete':''}/>)}</div>
           <button className="primary wide" onClick={()=>pending.length?open(pending[0]):go('reviews')}><CirclePlay size={18}/>{pending.length?(reviewed?'Continue review':'Start review'):'See match reviews'}<ArrowRight size={17}/></button>
         </section>
-        {hasAnyData&&<><Focus games={games} climb={climb} open={open}/><Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open}/></>}
+        {hasAnyData&&<><Focus games={games} climb={climb} open={open} go={go}/><Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open}/></>}
         {data.opgg?.champions?.length>0&&<Champions stats={{champions:data.opgg.champions.slice(0,5)}} title="OP.GG season pool" subtitle={data.opgg.rankLabel}/>}
       </aside>}
     </div>}
-    <p className="caption">{includeCasual ? 'Ranked, Normal & ARAM · Powered by OP.GG & Lolalytics' : 'Ranked Solo/Duo & Flex · Powered by OP.GG & Lolalytics'}</p>
   </>
 }

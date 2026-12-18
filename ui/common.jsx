@@ -24,11 +24,48 @@ export function formatQueue(q) {
   return map[raw.toUpperCase()] || raw
 }
 export const clock = time => Math.floor(time / 60) + ':' + String(Math.floor(time % 60)).padStart(2, '0')
-export const date = time => time ? new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Unknown'
+export function date(time) {
+  if (!time) return 'Unknown'
+  const ms = typeof time === 'number' ? time : new Date(time).getTime()
+  if (!Number.isFinite(ms) || ms <= 0) return 'Unknown'
+  const diffMs = Date.now() - ms
+  if (diffMs >= 0 && diffMs < 48 * 3600 * 1000) {
+    const mins = Math.floor(diffMs / 60000)
+    if (mins < 2) return 'Just now'
+    if (mins < 60) return `${mins}m ago`
+    const hours = Math.floor(diffMs / 3600000)
+    if (hours < 24) return `${hours}h ago`
+    return 'Yesterday'
+  }
+  const d = new Date(ms)
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  return d.toLocaleDateString('en-US', sameYear
+    ? { month: 'short', day: 'numeric' }
+    : { month: 'short', day: 'numeric', year: 'numeric' })
+}
 export const fmt = (n, suffix = '') => n == null ? '—' : n + suffix
 export const ratio = stats => stats.kda == null && stats.deaths === 0 ? 'Perfect' : fmt(stats.kda)
-export const avatarStyle = id => ['Riven', 'Ahri', 'DrMundo', 'Fizz', 'Kayle'].includes(id) ?
-  { backgroundImage: 'url(/assets/' + id + '_0.jpg)' } : {}
+
+const LOCAL_SPLASHES = new Set(['Riven', 'Ahri', 'DrMundo', 'Fizz', 'Kayle'])
+function resolveChampKey(id) {
+  if (!id) return ''
+  if (champions[id]) return id
+  const rawLower = String(id).trim().toLowerCase()
+  const norm = rawLower.replace(/[\s'.&]/g, '')
+  if (norm === 'wukong') return 'MonkeyKing'
+  const found = Object.keys(champions).find(k =>
+    k.toLowerCase() === norm ||
+    champions[k]?.name?.toLowerCase() === rawLower ||
+    champions[k]?.name?.replace(/[\s'.&]/g, '').toLowerCase() === norm
+  )
+  return found || String(id).replace(/[\s'.&]/g, '')
+}
+export function avatarStyle(id) {
+  const key = resolveChampKey(id)
+  if (!key) return {}
+  if (LOCAL_SPLASHES.has(key)) return { backgroundImage: 'url(/assets/' + key + '_0.jpg)' }
+  return { backgroundImage: `url(https://ddragon.leagueoflegends.com/cdn/img/champion/splash/${key}_0.jpg)` }
+}
 
 export function Avatar({ id, size = 38 }) {
   const c = champions[id]
