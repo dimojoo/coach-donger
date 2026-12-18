@@ -1,6 +1,45 @@
-@import '@fontsource/cinzel/600.css';
-@import '@fontsource/cinzel/700.css';
-@import '@fontsource-variable/inter/wght.css';
+@font-face{
+  font-family:'Beaufort for LOL';
+  src:url('../assets/fonts/beaufortforlol-regular.otf') format('opentype');
+  font-weight:400;
+  font-style:normal;
+  font-display:swap;
+}
+@font-face{
+  font-family:'Beaufort for LOL';
+  src:url('../assets/fonts/beaufortforlol-medium.otf') format('opentype');
+  font-weight:500 600;
+  font-style:normal;
+  font-display:swap;
+}
+@font-face{
+  font-family:'Beaufort for LOL';
+  src:url('../assets/fonts/beaufortforlol-bold.otf') format('opentype');
+  font-weight:700 800;
+  font-style:normal;
+  font-display:swap;
+}
+@font-face{
+  font-family:'Spiegel';
+  src:url('../assets/fonts/spiegel-regular.otf') format('opentype');
+  font-weight:400 500;
+  font-style:normal;
+  font-display:swap;
+}
+@font-face{
+  font-family:'Spiegel';
+  src:url('../assets/fonts/spiegel-semibold.otf') format('opentype');
+  font-weight:600;
+  font-style:normal;
+  font-display:swap;
+}
+@font-face{
+  font-family:'Spiegel';
+  src:url('../assets/fonts/spiegel-bold.otf') format('opentype');
+  font-weight:700;
+  font-style:normal;
+  font-display:swap;
+}
 
 :root{
   color-scheme:dark;
@@ -28,8 +67,9 @@
   --mint:#0ac8b9;
   --red:#e84057;
   --red-deep:#2d121a;
-  --heading:'Cinzel','Palatino Linotype','Book Antiqua',Georgia,serif;
-  font:13.5px 'Inter Variable','Segoe UI',sans-serif;
+  --heading:'Beaufort for LOL','Palatino Linotype','Book Antiqua',Georgia,serif;
+  --body:'Spiegel','Segoe UI',sans-serif;
+  font:13.5px var(--body);
   background:var(--bg);
   color:var(--text);
   font-variant-numeric:tabular-nums;
@@ -1019,7 +1059,7 @@ aside{display:grid;gap:18px;min-width:0}
 .focus p{margin-bottom:15px}
 
 .chart .mean{font-size:26px;margin:12px 0 6px;color:var(--gold-light)}
-.chart small{letter-spacing:.02em;font-family:'Inter Variable',sans-serif;text-transform:none}
+.chart small{letter-spacing:.02em;font-family:var(--body);text-transform:none}
 .plot{width:100%;overflow:visible;margin-bottom:4px}
 .plot circle{cursor:pointer}
 .plot circle:hover{fill:var(--teal);stroke:var(--gold-light)}
