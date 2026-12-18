@@ -94,6 +94,9 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const videoFor=m=>findClipFor(media,m)
   const activeHasVod=!!videoFor(active)
   const converting=data.job?.status==='running'&&data.job?.kind==='autoCapture'&&data.job?.id===id
+  const otherJob=data.job?.status==='running'&&data.job?.id!==id ? data.job : null
+  const otherJobGame=otherJob ? data.games.find(g=>g.id===otherJob.id) : null
+  const otherJobName=otherJobGame ? `${names(otherJobGame.player.champion)}${otherJobGame.opponent?' vs '+names(otherJobGame.opponent):''}` : otherJob?.id
   const selectMoment=m=>{
     select(m.id)
     const found=videoFor(m)
@@ -138,8 +141,8 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     <div className="pageTitle between">
       <button className="link muted" onClick={()=>go('reviews')}><ArrowLeft size={17}/>Match reviews</button>
       {!demo&&<div className="actions row">
-        {replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Video size={17}/>Convert replay to MP4 ({clock(game.reviewSeconds)})</button>}
-        <button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Link MP4</button>
+        {replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Video size={17}/>Load replay ({clock(game.reviewSeconds)})</button>}
+        <button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Add video</button>
         <button className={review.done?'secondary':'primary'} onClick={()=>edit({done:!review.done,notes})}><Check size={17}/>{review.done?'Reviewed':'Mark reviewed'}</button></div>}
     </div>
     {demo&&<div className="notice">Sample match · Fictional events for exploring the review.</div>}
@@ -165,27 +168,36 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             }}
             onError={()=>report('Cannot play this clip here. Use Show in folder to open the file locally.')}/>:
             converting?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
-              <h2>Converting replay to MP4</h2>
-              <p>{data.job.message}</p>
-              <progress value={data.job.progress} max={1}/>
-              <p><small>League renders in a small off-screen background window, then closes and restores your display settings automatically.</small></p>
+              <h2>Loading replay clips…</h2>
+              <p>{data.job.message} · {Math.round((data.job.progress||0)*100)}%</p>
+              <progress value={data.job.progress||0} max={1}/>
+              <p><small>Recording in the background — your League settings stay untouched.</small></p>
+            </div></div>:
+            otherJob?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
+              <h2>Another replay is currently loading</h2>
+              <p><strong>{otherJobName}</strong> — {otherJob.message} ({Math.round((otherJob.progress||0)*100)}%)</p>
+              <progress value={otherJob.progress||0} max={1}/>
+              <div className="vodActions">
+                <button className="primary" onClick={()=>open({id:otherJob.id})}>Go to {otherJobName}</button>
+                <button className="secondary" onClick={()=>api('cancel',{}).then(()=>reload()).catch(e=>report(e.message))}>Cancel active replay</button>
+              </div>
             </div></div>:
             <div className="placeholder" style={avatarStyle(p.champion)}><div><Clapperboard size={28}/>
-              <h2>{demo?'Sample timeline':replay?.canOpen?'Convert this replay to MP4':replay?.hasRofl&&!replay?.compatible?`Patch ${game.patch} replay expired`:'No replay file on disk'}</h2>
-              <p>{demo?'Choose a moment to see a coaching prompt.':
-                replay?.canOpen?`Past match (${replay.fileName || id+'.rofl'}, Patch ${game.patch}). New matches auto-record to MP4 while you play — for this past match, convert the replay to play it right here.`:
-                replay?.hasRofl&&!replay?.compatible?`League is on Patch ${replay.installedPatch}, so Riot's engine can no longer render this older Patch ${game.patch} replay. New matches captured with Auto-record never expire on patch day.`:
-                'No local .rofl replay file was found for this past match. New matches auto-record to MP4 while you play, or you can link an existing MP4 recording below.'}</p>
+              <h2>{demo?'Sample timeline':replay?.canOpen?'Ready to load replay':replay?.hasRofl&&!replay?.compatible?`Patch ${game.patch} replay expired`:'No replay saved'}</h2>
+              <p>{demo?'Choose a moment to see coaching notes.':
+                replay?.canOpen?'Click below to load clips for this match.':
+                replay?.hasRofl&&!replay?.compatible?`League updated to Patch ${replay.installedPatch}, so older Patch ${game.patch} replays can’t be loaded.`:
+                'No replay file was found for this match. You can still attach your own video recording below.'}</p>
               {!demo&&replay?.canOpen&&<>
                 <div className="vodActions">
-                  <button className="primary" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={16}/>Convert {active.title} ({clock(activeSeconds)})</button>
-                  <button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Convert all {game.clips.length} clips ({clock(game.reviewSeconds)})</button>
+                  <button className="primary" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={16}/>Load {active.title} ({clock(activeSeconds)})</button>
+                  <button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Load all {game.clips.length} clips ({clock(game.reviewSeconds)})</button>
                 </div>
                 <div className="vodSub">
-                  <button className="link muted" disabled={locked} onClick={()=>showAdd(true)}><Upload size={14}/>Have an OBS/MP4 file instead?</button>
+                  <button className="link muted" disabled={locked} onClick={()=>showAdd(true)}><Upload size={14}/>Use my own video file instead</button>
                 </div>
               </>}
-              {!demo&&!replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Link MP4 / WebM recording</button>}
+              {!demo&&!replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Add video recording</button>}
             </div></div>}
           {(clip||media.length>0)&&!converting&&<div className="between mediaTools"><Select label="Video" icon={Film} options={[...(!clip?[['','Select a converted clip ('+media.length+')']]:[]),...media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':clock(m.start)+' – '+clock(m.end)])]} value={video} change={k=>{if(k){setAutoPlayClip(true);play(k)}}}/>
             {clip&&<div className="row">
@@ -298,7 +310,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>
           </div>
           {review.ai&&<div className="tip"><small>{review.ai.model} · {review.ai.frames} frames</small><p className="notes">{review.ai.text}</p></div>}
-          <p>Sample up to 12 frames from {clip?.start!=null?'the generated clips':'the selected highlight'} and evaluate them alongside <strong>full-map 10-player game state telemetry (jungler &amp; roamer positions, gold/CS/level diffs, unspent gold, objectives), OP.GG &amp; Lolalytics climb trends, and lane matchup context</strong>.</p>
+          <p>Get direct coaching on your clips using your full map state, climb trends, and lane matchup.</p>
           {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
           <div className="row actions">
             <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>Review {clip?.start!=null?'clips':'highlight'}</button>

@@ -11,6 +11,8 @@ function Header({data,page,go,modal,winState,winAct}) {
   const linked=data?.watch.connected
   const rec=data?.recorder
   const upd=data?.update
+  const job=data?.job
+  const jobPct=Math.round((job?.progress||0)*100)
   const accountParts=(data?.account||data?.opgg?.riotId||'').split('#')
   const displayName=accountParts[0] || 'Local Summoner'
   const tagLine=data?.opgg?.rankLabel && data.opgg.rankLabel!=='Unranked'
@@ -29,6 +31,7 @@ function Header({data,page,go,modal,winState,winAct}) {
           {upd?.status==='downloaded'&&<button className="updatePill ready" onClick={()=>modal('settings')} title={upd.message}><Download size={13}/><span>Restart to Update</span></button>}
           {upd?.status==='available'&&<button className="updatePill" onClick={()=>modal('settings')} title={upd.message}><Download size={13}/><span>Update {upd.availableVersion?'v'+upd.availableVersion:''}</span></button>}
           {upd?.status==='downloading'&&<button className="updatePill" onClick={()=>modal('settings')} title={upd.message}><Spinner/><span>{Math.round((upd.progress||0)*100)}%</span></button>}
+          {job?.status==='running'&&<button className="recPill busy" onClick={()=>go('match/'+job.id)} title={job.message}><Spinner/><span>{job.kind==='vision'?'AI Review':'Replay'} · {jobPct}%</span></button>}
           {rec?.status==='recording'&&<button className="recPill" onClick={()=>modal('settings')} title={rec.message}><i/><span>REC{rec.champion?' · '+rec.champion:''}</span></button>}
           {(rec?.status==='finalizing'||rec?.status==='slicing')&&<button className="recPill busy" onClick={()=>modal('settings')} title={rec.message}><Spinner/><span>Slicing MP4</span></button>}
           <button className="connection" onClick={()=>modal('settings')} title={data.watch.message}>
@@ -168,15 +171,15 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
   })
   return <Modal title={{settings:'Settings',sync:'Sync match history',import:'Import match'}[kind]} close={close}>
     {kind==='settings'?<>
-      <div className="config"><div><h3>Auto-record live matches</h3><p>Captures live games directly to MP4 with GPU encoding ({data.recorder?.encoder || 'detecting…'}) and slices highlights right after the match — no replay viewer needed. Past matches still convert from .rofl replays.</p></div>
+      <div className="config"><div><h3>Auto-record live matches</h3><p>Saves highlight clips automatically while you play ({data.recorder?.encoder || 'detecting…'}).</p></div>
         <button className={'switch '+(autoRecord?'enabled':'')} role="switch" aria-label="Auto-record live matches" aria-checked={autoRecord} onClick={()=>setAutoRecord(!autoRecord)}><span/></button></div>
-      <div className="config"><div><h3>Delete raw recording after slicing</h3><p>Removes the full-game temp file once your highlight MP4 clips are cut so disk space stays small.</p></div>
+      <div className="config"><div><h3>Clean up full recordings</h3><p>Deletes the full raw recording once your highlight clips are saved.</p></div>
         <button className={'switch '+(deleteRawRecording?'enabled':'')} role="switch" aria-label="Delete raw recording after slicing" aria-checked={deleteRawRecording} onClick={()=>setDeleteRawRecording(!deleteRawRecording)}><span/></button></div>
-      <div className="config"><div><h3>Auto-download past replays in background</h3><p>Off by default to save CPU &amp; disk. Turn on only if you want Coach Donger to pre-download .rofl files in the background — otherwise replays load on demand when you click a specific game.</p></div>
+      <div className="config"><div><h3>Pre-download past replays</h3><p>Off by default to save CPU &amp; disk. Replays load when you click a match.</p></div>
         <button className={'switch '+(auto?'enabled':'')} role="switch" aria-label="Automatic downloads" aria-checked={auto} onClick={()=>setAuto(!auto)}><span/></button></div>
-      <div className="config"><div><h3>Replay limit</h3><p>{data.stored} automatic downloads stored</p></div>
+      <div className="config"><div><h3>Replay storage limit</h3><p>{data.stored} downloaded replays stored</p></div>
         <Select label="Replay limit" options={[3,5,10].map(n=>[n,n+' games'])} value={keep} change={v=>setKeep(Number(v))}/></div>
-      <p>After the limit, Coach Donger deletes the oldest replay it downloaded. Manual saves, highlights, statistics and notes stay on disk.</p>
+      <p>Oldest auto-downloaded replays are removed past this limit. Your clips, stats, and notes always stay saved.</p>
       <div className="aiBox">
         <div className="between">
           <h3><FolderOpen size={16}/>League folder &amp; config.json</h3>
@@ -277,7 +280,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
       <button className="secondary wide" onClick={()=>modal('sync')}><CloudDownload size={17}/>Sync from Riot history</button>
       <button className="link" onClick={()=>{close();open({id:'DEMO_2026'})}}>Explore a sample match <ChevronRight size={15}/></button>
     </>:<>
-      <p>Pull your live Rank, LP, Season Champion Pool, and OP Scores directly from <strong>OP.GG</strong> (no API key needed), or sync full match history from Riot.</p>
+      <p>Sync your live Rank, LP, and match history from <strong>OP.GG</strong> (free, no key needed), or pull older games from Riot.</p>
       <label>Riot ID<input {...field('riotId')} placeholder="Name#Tag"/></label>
       <div className="fieldRow"><label>Platform<select {...field('platform')}>{'NA1 EUW1 EUN1 KR JP1 OC1 BR1 LA1 LA2 RU TR1 TW2 VN2 SG2 TH2 PH2 ME1'.split(' ').map(p=><option key={p}>{p}</option>)}</select></label>
       <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option></select></label></div>
@@ -288,10 +291,10 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
       })}>{busy?<Spinner/>:<RefreshCw size={16}/>}Sync OP.GG Profile &amp; Stats (Free)</button>
       <div className="aiBox">
         <div className="between">
-          <h3>Full Season Match History (Riot API)</h3>
+          <h3>Older Season History (Riot Key)</h3>
           <a className="link" href="https://developer.riotgames.com/" target="_blank" rel="noreferrer">Get free key ↗</a>
         </div>
-        <p>League’s client only keeps your last ~20 games locally. Paste a free Riot Developer API key below (encrypted locally with Windows DPAPI) to pull hundreds or 1,000+ games from your entire season.</p>
+        <p>Optional: add a free Riot key to import hundreds of older ranked games from earlier in the season.</p>
         <label>Riot API key {data.riotKeyHint&&<small>(saved: {data.riotKeyHint})</small>}
           <div className="row">
             <input type="password" value={riotApiKey} onChange={e=>setRiotApiKey(e.target.value)} placeholder={data.hasKey?'Saved — paste new key to replace':'RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'}/>
@@ -382,7 +385,25 @@ function App(){
     <Header {...{data,page,go,modal,winState,winAct}}/>
     <div className="clientBody" ref={bodyRef}>
       <main className="container">
-        {job?.status==='running'&&<div className="running"><Spinner/><span>{job.message}</span><progress value={job.progress} max={1}/><button className="link" onClick={()=>api('cancel',{}).catch(e=>report(e.message))}>Cancel</button></div>}
+        {job?.status==='running'&&(()=>{
+          const jobGame=data?.games?.find(g=>g.id===job.id)
+          const jobLabel=jobGame?`${jobGame.player.champion}${jobGame.opponent?' vs '+jobGame.opponent:''}`:job.id
+          const pct=Math.round((job.progress||0)*100)
+          const isOther=id && job.id!==id
+          return <div className="running">
+            <Spinner/>
+            <div className="runningMeta">
+              <b>{isOther?`Another replay is in progress (${jobLabel})`:`${jobLabel}`}</b>
+              <small>{job.message}</small>
+            </div>
+            <div className="runningBar">
+              <progress value={job.progress||0} max={1}/>
+              <span>{pct}%</span>
+            </div>
+            {job.id!==id&&<button className="link" onClick={()=>go('match/'+job.id)}>View match</button>}
+            <button className="link muted" onClick={()=>api('cancel',{}).catch(e=>report(e.message))}>Cancel</button>
+          </div>
+        })()}
         {!data?<div className="empty"><Spinner/> Reading matches…</div>:id?<Review key={id} {...{id,kind,go,open,report,modal,data,reload,tools,revision,checkTools}}/>:
           <Overview {...{data,page,go,open,modal,refresh,checking}}/>}
         {data&&sheet&&<Sheet key={sheet} {...{data,modal,open,reload,report,tools,checkTools}} kind={sheet} stop={()=>setStopped(true)}/>}

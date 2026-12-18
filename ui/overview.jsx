@@ -96,7 +96,7 @@ function ClimbRoadmap({climb,opgg,open,modal,compact=false}) {
     {climbPlan?.length>0&&<div className="planSection">
       <div className="between deltaTitleRow">
         <h3>Top {climbPlan.length} Priorities to Climb to {rj?.targetTier?.targetRank || 'Next Tier'}</h3>
-        <small>Factored into every VOD review &amp; AI breakdown</small>
+        <small>Used in every match review</small>
       </div>
       <div className={'planGrid'+(compact?' compact':'')}>
         {climbPlan.map(item=><div key={item.priority} className={'planCard '+(item.status||'bad')}>
@@ -261,8 +261,8 @@ function HistoryList({games,open,all,page,go,modal,keep=10}) {
     {limit<rows.length?<button className="link more" onClick={nextCount}>Show more games ({rows.length-limit} remaining) <ArrowRight size={16}/></button>:
       page==='home'&&<button className="link more" onClick={()=>go('reviews')}>All match reviews <ArrowRight size={16}/></button>}
     {modal&&<div className="between historySyncBar">
-      <small>Showing local games + accumulated OP.GG match records. Optional Riot API key lets you pull 1,000+ historical games &amp; timelines.</small>
-      <button className="link" onClick={()=>modal('sync')}>Sync Riot / OP.GG <ArrowRight size={14}/></button>
+      <small>Showing your saved games and OP.GG ranked history.</small>
+      <button className="link" onClick={()=>modal('sync')}>Sync more games <ArrowRight size={14}/></button>
     </div>}
   </section>
 }
@@ -422,7 +422,7 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
     {!reviewing&&!hasAnyData&&(!data.watch?.checked || checking ? <section className="panel empty"><Spinner/><h2>Scanning League of Legends files…</h2>
       <p>Reading replays from Documents\League of Legends\Replays and checking the League client.</p></section> :
       <section className="panel empty"><h2>{data.games.length?'No confirmed games in this range':'No League games found yet'}</h2>
-      <p>{data.games.length?'Open a match and confirm your player, or choose a different date range.':'Coach Donger automatically checks Documents\\League of Legends\\Replays, your open League client, and your OP.GG Ranked history.'}</p>
+      <p>{data.games.length?'Open a match and confirm your player, or choose a different date range.':'Coach Donger checks your League replays, live client, and OP.GG ranked history.'}</p>
       <div className="row actions">
         {data.games.length?<button className="primary" onClick={()=>go('reviews')}>Match reviews<ArrowRight size={16}/></button>:
           <><button className="primary" onClick={refresh}><RefreshCw size={16}/>Scan League again</button>
@@ -450,6 +450,6 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
         {data.opgg?.champions?.length>0&&<Champions stats={{champions:data.opgg.champions.slice(0,5)}} title="OP.GG season pool" subtitle={data.opgg.rankLabel}/>}
       </aside>}
     </div>}
-    <p className="caption">Combines local .rofl / live MP4 VOD timelines with OP.GG &amp; Lolalytics ranked benchmarks.</p>
+    <p className="caption">Ranked Solo/Duo &amp; Flex · Powered by OP.GG &amp; Lolalytics</p>
   </>
 }
