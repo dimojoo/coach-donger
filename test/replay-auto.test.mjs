@@ -10,9 +10,12 @@ import {
   captureReplayReviewStills,
   ensureLeagueClientReady,
   ensureReplayApiEnabled,
+  getReplayPlayback,
   openReplayForMatch,
   readInstalledPatch,
-  recoverGameCfgBackup
+  recoverGameCfgBackup,
+  setReplayCamera,
+  setReplayPlayback
 } from '../lib/replay-auto.mjs'
 
 test('ensureReplayApiEnabled enables EnableReplayApi=1 while preserving CRLF and CfgVersion', async t => {
@@ -217,4 +220,70 @@ test('captureReplayReviewStills grabs selected micro-burst stills directly from 
   assert.equal(frames.length, 6)
   assert.equal(frameExtractions, 6)
   assert.ok(frames.every(f => Buffer.isBuffer(f.buffer) && Number.isFinite(f.time)))
+})
+
+test('live embedded replay controls query playback, clamp seek/speed, switch camera, and keep game.cfg audio configurable', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'coach-embcfg-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const cfgDir = path.join(dir, 'Config')
+  await mkdir(cfgDir, { recursive: true })
+  const cfgFile = path.join(cfgDir, 'game.cfg')
+  const original = '[General]\r\nEnableReplayApi=1\r\nWidth=2560\r\nHeight=1440\r\nWindowMode=0\r\n[Volume]\r\nMasterMute=0\r\nMasterVolume=0.5000\r\n'
+  await writeFile(cfgFile, original, 'utf8')
+
+  const bg = await applyBackgroundReplayCfg(dir, { muteInCfg: false })
+  const during = await readFile(cfgFile, 'utf8')
+  assert.match(during, /WindowMode=1\r\n/)
+  assert.match(during, /MasterMute=0\r\n/)
+  await bg.restore()
+  assert.equal(await readFile(cfgFile, 'utf8'), original)
+
+  const sent = []
+  const mockApi = async (endpoint, body) => {
+    sent.push({ endpoint, body })
+    if (!body) return { time: 420, length: 1800, paused: false, speed: 1, seeking: false }
+    return { ...body, seeking: false }
+  }
+
+  const state = await getReplayPlayback(undefined, { replayApi: mockApi })
+  assert.equal(state.time, 420)
+  assert.equal(state.length, 1800)
+
+  const updated = await setReplayPlayback({ time: 9999, length: 1800, speed: 16, paused: true }, undefined, { replayApi: mockApi })
+  assert.equal(updated.time, 1800)
+  assert.equal(updated.speed, 8)
+  assert.equal(updated.paused, true)
+
+  let focusedChamp = ''
+  await setReplayCamera({ player: { champion: 'Riven' }, cameraAttached: true }, undefined, {
+    focusPlayerCamera: async p => { focusedChamp = p.champion; return true }
+  })
+  assert.equal(focusedChamp, 'Riven')
+
+  let tuckBehindCalled = false
+  await openReplayForMatch({
+    matchId: 'NA1_5700557265',
+    duration: 1800,
+    patch: '16.24',
+    player: { champion: 'Riven' },
+    background: true,
+    muteInCfg: false,
+    tuckOffscreen: false,
+    tuckBehind: true,
+    deps: {
+      installDir: dir,
+      readInstalledPatch: () => '16.24',
+      applyBackgroundReplayCfg: async () => ({ applied: true, restore: async () => {} }),
+      tuckReplayBehind: async () => { tuckBehindCalled = true; return true },
+      tuckReplayWindow: async () => { throw new Error('Should not tuck offscreen when tuckBehind=true') },
+      setLeagueAudioMuted: async () => true,
+      replayStatus: (() => {
+        let n = 0
+        return async () => (++n === 1 ? { ready: false } : { ready: true, duration: 1800, time: 0 })
+      })(),
+      connectClient: async () => ({ launchReplay: async () => {} }),
+      focusPlayerCamera: async () => true
+    }
+  })
+  assert.equal(tuckBehindCalled, true)
 })

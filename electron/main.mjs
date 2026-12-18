@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, protocol, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, protocol, safeStorage, session, shell } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createReadStream, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -6,12 +6,26 @@ import { copyFile, lstat, readFile, rm, stat, writeFile } from 'node:fs/promises
 import { defaultReplays, openStore, Library } from '../lib/library.mjs'
 import { Watcher } from '../lib/watcher.mjs'
 import { readRofl } from '../lib/rofl.mjs'
-import { normalizeMatch } from '../lib/analysis.mjs'
+import { isNonRiftMode, normalizeMatch } from '../lib/analysis.mjs'
 import { fetchMatch, fetchTimeline, setRiotApiKey, syncSeason } from '../lib/riot.mjs'
 import { Jobs } from '../lib/jobs.mjs'
-import { findCli, prepareReviewPack, providers, visionStatus } from '../lib/vision.mjs'
+import { findCli, planReviewSamples, prepareReviewPack, providers, visionStatus } from '../lib/vision.mjs'
 import { replayStatus } from '../lib/record.mjs'
-import { captureReplayReviewStills, ensureReplayApiEnabled, jumpToReplayMoment, readInstalledPatch, recoverGameCfgBackup } from '../lib/replay-auto.mjs'
+import {
+  bringReplayToFront,
+  captureReplayReviewStills,
+  closeReplay,
+  ensureReplayApiEnabled,
+  getReplayPlayback,
+  jumpToReplayMoment,
+  openReplayForMatch,
+  readInstalledPatch,
+  recoverGameCfgBackup,
+  setLeagueAudioMuted,
+  setReplayCamera,
+  setReplayPlayback,
+  tuckReplayBehind
+} from '../lib/replay-auto.mjs'
 import { LiveRecorder } from '../lib/live-recorder.mjs'
 import { openConfig } from '../lib/config.mjs'
 import { resolveLeagueInstallDir, setConfiguredLeaguePaths } from '../lib/league-paths.mjs'
@@ -191,6 +205,51 @@ function publicAiSettings() {
 
 let mainWindow = null
 let pollTimer = null
+let activeEmbedded = null
+
+async function findLeagueWindowSource() {
+  const sources = await desktopCapturer.getSources({
+    types: ['window'],
+    thumbnailSize: { width: 1, height: 1 }
+  }).catch(() => [])
+  return sources.find(s => /league of legends/i.test(s.name) && !/coach donger/i.test(s.name) && !/^leagueclient/i.test(s.name)) ||
+    sources.find(s => /^league/i.test(s.name) && !/coach donger|client/i.test(s.name)) ||
+    null
+}
+
+async function stopEmbeddedReplay({ forceClose = true } = {}) {
+  const cur = activeEmbedded
+  activeEmbedded = null
+  await setLeagueAudioMuted(false).catch(() => {})
+  if (cur?.launchedByUs || forceClose) {
+    await closeReplay({ forceReplay: true, closeClient: !!cur?.launchedClientByUs }).catch(() => {})
+  }
+  if (cur?.restoreCfg) {
+    await cur.restoreCfg().catch(() => {})
+  } else {
+    await recoverGameCfgBackup().catch(() => {})
+  }
+  notifyWindow()
+}
+
+function decodeClientFrames(rawFrames) {
+  if (!Array.isArray(rawFrames) || !rawFrames.length) return undefined
+  const decoded = []
+  for (const item of rawFrames.slice(0, 12)) {
+    const dataUrl = typeof item?.dataUrl === 'string' ? item.dataUrl : ''
+    const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
+    if (!m || !Number.isFinite(item?.time)) continue
+    const buffer = Buffer.from(m[1], 'base64')
+    if (buffer.length > 0 && buffer.length <= 1_572_864) {
+      decoded.push({
+        time: Math.max(0, Number(item.time)),
+        kind: typeof item.kind === 'string' ? item.kind.slice(0, 32) : 'highlight',
+        buffer
+      })
+    }
+  }
+  return decoded.length ? decoded : undefined
+}
 
 function notifyWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -235,6 +294,13 @@ const meta = () => ({
   job: jobs.state,
   recorder: liveRecorder.state,
   update: updater.state,
+  embeddedReplay: activeEmbedded ? {
+    active: true,
+    matchId: activeEmbedded.matchId,
+    duration: activeEmbedded.duration,
+    muted: !!activeEmbedded.muted,
+    playerId: activeEmbedded.playerId
+  } : null,
   matchCount: Object.keys(db.matches).length
 })
 const overview = () => {
@@ -590,7 +656,7 @@ function registerIpc() {
     return match
   }
 
-  handle('coach:job', async ({ kind, id, player, filePath, offset, key, momentId, fullGame }) => {
+  handle('coach:job', async ({ kind, id, player, filePath, offset, key, momentId, fullGame, clientFrames }) => {
     const playerId = Number(player)
     if (kind === 'vision') await ensureTimelineState(id)
     const analysis = kind === 'vision'
@@ -598,6 +664,10 @@ function registerIpc() {
       : library.detail(id, playerId)
     if (analysis.demo) throw new Error('Select a real match first.')
     if (!['cut', 'capture', 'autoCapture', 'vision'].includes(kind)) throw new Error('Unknown job.')
+    const parsedFrames = kind === 'vision' ? decodeClientFrames(clientFrames) : undefined
+    if ((kind === 'autoCapture' || kind === 'capture' || (kind === 'vision' && !parsedFrames && activeEmbedded && activeEmbedded.matchId !== id)) && activeEmbedded) {
+      await stopEmbeddedReplay()
+    }
     const state = jobs.start({
       id,
       kind,
@@ -609,6 +679,7 @@ function registerIpc() {
       fullGame: !!fullGame,
       filePath: kind === 'cut' ? filePath : undefined,
       mediaKey: key || undefined,
+      clientFrames: parsedFrames,
       offset: Number(offset || 0)
     })
     if (kind === 'autoCapture') {
@@ -618,6 +689,171 @@ function registerIpc() {
       })
     }
     return state
+  })
+
+  handle('coach:replayStart', async ({ id, player, startTime }) => {
+    if (jobs.state?.status === 'running') throw new Error('Wait for the active background job to finish first.')
+    const playerId = Number(player) || undefined
+    const analysis = library.detail(id, playerId)
+    if (analysis.demo) throw new Error('Select a real match first.')
+
+    if (activeEmbedded && activeEmbedded.matchId !== id) {
+      await stopEmbeddedReplay()
+    }
+
+    const recCfg = db.settings?.recording || {}
+    const status = await replayStatus()
+    if (activeEmbedded && activeEmbedded.matchId === id && status.ready) {
+      await setReplayCamera({ player: analysis.player })
+      if (Number.isFinite(startTime)) {
+        await setReplayPlayback({ time: startTime, paused: false, length: analysis.duration })
+      }
+      await tuckReplayBehind()
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus()
+      const pb = await getReplayPlayback()
+      const src = await findLeagueWindowSource()
+      return {
+        active: true,
+        matchId: id,
+        playerId: analysis.player.id,
+        muted: !!activeEmbedded.muted,
+        sourceFound: !!src,
+        ...pb
+      }
+    }
+
+    const opened = await openReplayForMatch({
+      matchId: id,
+      duration: analysis.duration,
+      patch: analysis.patch,
+      player: analysis.player,
+      roflPath: roflFor(id),
+      background: true,
+      bgWidth: recCfg.backgroundReplayWidth || 1280,
+      bgHeight: recCfg.backgroundReplayHeight || 720,
+      muteInCfg: false,
+      muteAudio: true,
+      tuckOffscreen: false,
+      tuckBehind: true
+    })
+
+    activeEmbedded = {
+      matchId: id,
+      duration: analysis.duration,
+      playerId: analysis.player.id,
+      launchedByUs: !!opened.launchedByUs,
+      launchedClientByUs: !!opened.launchedClientByUs,
+      restoreCfg: opened.restoreCfg,
+      muted: true
+    }
+
+    if (Number.isFinite(startTime)) {
+      await setReplayPlayback({ time: startTime, paused: false, length: analysis.duration }).catch(() => {})
+    }
+    await tuckReplayBehind().catch(() => {})
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus()
+
+    let src = await findLeagueWindowSource()
+    if (!src) {
+      await new Promise(r => setTimeout(r, 400))
+      src = await findLeagueWindowSource()
+    }
+    const pb = await getReplayPlayback().catch(() => ({
+      time: 0, length: analysis.duration, paused: false, speed: 1, seeking: false
+    }))
+    notifyWindow()
+    return {
+      active: true,
+      matchId: id,
+      playerId: analysis.player.id,
+      muted: true,
+      sourceFound: !!src,
+      ...pb
+    }
+  })
+
+  handle('coach:replayState', async () => {
+    if (!activeEmbedded) return { active: false }
+    try {
+      const pb = await getReplayPlayback()
+      if (!pb.length) {
+        await stopEmbeddedReplay({ forceClose: false })
+        return { active: false }
+      }
+      return {
+        active: true,
+        matchId: activeEmbedded.matchId,
+        playerId: activeEmbedded.playerId,
+        muted: !!activeEmbedded.muted,
+        ...pb
+      }
+    } catch {
+      await stopEmbeddedReplay({ forceClose: false })
+      return { active: false }
+    }
+  })
+
+  handle('coach:replayControl', async ({ action, time, paused, speed, muted, playerId, id }) => {
+    if (!activeEmbedded) throw new Error('Start the embedded replay first.')
+    const matchId = id || activeEmbedded.matchId
+    if (action === 'tuck') {
+      await tuckReplayBehind()
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus()
+      return { ok: true }
+    }
+    if (action === 'popout') {
+      await bringReplayToFront()
+      return { ok: true }
+    }
+    if (action === 'mute') {
+      const nextMuted = typeof muted === 'boolean' ? muted : !activeEmbedded.muted
+      await setLeagueAudioMuted(nextMuted)
+      activeEmbedded.muted = nextMuted
+      return { muted: nextMuted }
+    }
+    if (action === 'camera') {
+      const analysis = library.detail(matchId, Number(playerId) || undefined)
+      await setReplayCamera({ player: analysis.player, cameraAttached: true })
+      activeEmbedded.playerId = analysis.player.id
+      return { playerId: analysis.player.id, champion: analysis.player.champion }
+    }
+    const current = await getReplayPlayback()
+    const patch = { length: current.length || activeEmbedded.duration }
+    if (action === 'play') patch.paused = false
+    else if (action === 'pause') patch.paused = true
+    else if (action === 'toggle') patch.paused = !current.paused
+    else if (action === 'seek' && Number.isFinite(time)) patch.time = time
+    else if (action === 'step' && Number.isFinite(time)) patch.time = current.time + time
+    else if (action === 'speed' && Number.isFinite(speed)) patch.speed = speed
+    else {
+      if (typeof paused === 'boolean') patch.paused = paused
+      if (Number.isFinite(time)) patch.time = time
+      if (Number.isFinite(speed)) patch.speed = speed
+    }
+    const next = await setReplayPlayback(patch)
+    return {
+      active: true,
+      matchId: activeEmbedded.matchId,
+      playerId: activeEmbedded.playerId,
+      muted: !!activeEmbedded.muted,
+      ...next
+    }
+  })
+
+  handle('coach:replayStop', async () => {
+    await stopEmbeddedReplay()
+    return { active: false }
+  })
+
+  handle('coach:replayPlanSamples', ({ id, player }) => {
+    const analysis = library.detail(id, Number(player) || undefined)
+    const maxDur = Math.max(60, Number(analysis.duration) || 1800)
+    return planReviewSamples(
+      [{ file: 'replay', start: 0, end: maxDur }],
+      analysis.moments || [],
+      isNonRiftMode(analysis.queue || ''),
+      { fillFallback: false }
+    ).map(({ time, kind }) => ({ time, kind }))
   })
 
   handle('coach:jumpReplay', async ({ id, player, time }) => {
@@ -815,7 +1051,7 @@ function registerIpc() {
     return { canceled: false, filePath: result.filePath }
   })
 
-  handle('coach:prepareWebPack', async ({ id, player, key }) => {
+  handle('coach:prepareWebPack', async ({ id, player, key, clientFrames }) => {
     if (typeof id !== 'string' || !/^[A-Z0-9]+_\d+$/.test(id)) throw new Error('Select a saved match.')
     const match = await ensureTimelineState(id)
     const analysis = await gameDetailWithReplay(id, Number(player) || undefined)
@@ -826,8 +1062,10 @@ function registerIpc() {
       ? mediaList.filter(c => c.key === key).slice(0, 1)
       : mediaList.filter(c => cutFiles.has(c.file))
     let sources = []
-    let preCapturedFrames
-    if (chosen.length) {
+    let preCapturedFrames = decodeClientFrames(clientFrames)
+    if (preCapturedFrames) {
+      sources = []
+    } else if (chosen.length) {
       sources = chosen.map(({ file, start, end }) => ({ file, start, end }))
     } else if (!key && analysis.replay?.canOpen) {
       const recCfg = db.settings?.recording || {}
@@ -1024,6 +1262,15 @@ if (!singleLock) {
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
+    session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+      try {
+        const src = await findLeagueWindowSource()
+        if (src) callback({ video: src })
+        else callback({})
+      } catch {
+        callback({})
+      }
+    }, { useSystemPicker: false })
     registerProtocols()
     registerIpc()
     createWindow()
@@ -1061,6 +1308,7 @@ if (!singleLock) {
   app.on('before-quit', () => {
     if (pollTimer) clearInterval(pollTimer)
     updater.stop()
+    if (activeEmbedded) stopEmbeddedReplay().catch(() => {})
     liveRecorder.stop().catch(() => {})
   })
 

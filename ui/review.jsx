@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,Check,ChevronLeft,ChevronRight,Clapperboard,ClipboardCopy,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,FolderOpen,HardDrive,Image,Lightbulb,Play,RefreshCw,Scale,Settings2,Skull,Sparkles,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video,Wifi} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Camera,Check,ChevronLeft,ChevronRight,Clapperboard,ClipboardCopy,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,FolderOpen,HardDrive,Image,Lightbulb,Pause,Play,RefreshCw,RotateCcw,RotateCw,Scale,Settings2,Skull,Sparkles,Square,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video,Volume2,VolumeX,Wifi} from 'lucide-react'
 import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,formatQueue,avatarStyle} from './common'
 
 const kinds={ai:['AI Review',Sparkles],opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
@@ -291,7 +291,14 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const [busy,setBusy]=useState(false)
   const [webPack,setWebPack]=useState(null)
   const [autoPlayClip,setAutoPlayClip]=useState(false)
+  const [playerMode,setPlayerMode]=useState('auto')
+  const [embedded,setEmbedded]=useState(null)
+  const [liveLaunching,setLiveLaunching]=useState(false)
+  const [liveCaptureMsg,setLiveCaptureMsg]=useState('')
+  const [streamActive,setStreamActive]=useState(false)
   const videoRef=useRef()
+  const liveVideoRef=useRef()
+  const liveStreamRef=useRef(null)
   const mediaBox=useRef()
   const wasConvertingRef=useRef(false)
   const lastSavedNotesRef=useRef('')
@@ -326,14 +333,150 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     else if(g.media.some(c=>c.start==null)) play(g.media.find(c=>c.start==null).key)
     else if(reset) play(g.media[0]?.key||'')
     else if(!g.media.some(m=>m.key===video)) play(matchingClip?.key||g.media[0]?.key||'')
+    if(player && embedded?.active && embedded.matchId===id){
+      desktop.replayControl({id,action:'camera',playerId:player}).catch(()=>{})
+    }
+  }
+  const stopStreamTracks=()=>{
+    if(liveStreamRef.current){
+      for(const track of liveStreamRef.current.getTracks()) track.stop()
+      liveStreamRef.current=null
+    }
+    if(liveVideoRef.current) liveVideoRef.current.srcObject=null
+    setStreamActive(false)
+  }
+  const connectLiveStream=async()=>{
+    stopStreamTracks()
+    const stream=await navigator.mediaDevices.getDisplayMedia({
+      video:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}},
+      audio:false
+    })
+    liveStreamRef.current=stream
+    const track=stream.getVideoTracks()[0]
+    if(track){
+      track.addEventListener('ended',()=>{
+        setStreamActive(false)
+      },{once:true})
+    }
+    if(liveVideoRef.current){
+      liveVideoRef.current.srcObject=stream
+      await liveVideoRef.current.play?.().catch(()=>{})
+    }
+    setStreamActive(true)
+    return true
+  }
+  const startEmbeddedReplay=async startTime=>{
+    if(liveLaunching) return
+    setLiveLaunching(true)
+    try{
+      const state=await desktop.replayStart(id,game?.player?.id,startTime)
+      setEmbedded(state)
+      setPlayerMode('embedded')
+      await reload()
+      await new Promise(r=>setTimeout(r,200))
+      await connectLiveStream().catch(()=>{})
+      await desktop.replayControl({id,action:'tuck'}).catch(()=>{})
+      mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
+    }catch(e){
+      report(e.message)
+    }finally{
+      setLiveLaunching(false)
+    }
+  }
+  const stopEmbeddedReplay=async()=>{
+    stopStreamTracks()
+    try{await desktop.replayStop()}catch{}
+    setEmbedded(null)
+    if(media.length) setPlayerMode('mp4')
+    await reload().catch(()=>{})
+  }
+  const replayCtrl=async payload=>{
+    try{
+      const next=await desktop.replayControl({id,...payload})
+      setEmbedded(prev=>prev?{...prev,...next}:next)
+    }catch(e){report(e.message)}
+  }
+  const captureFramesFromLiveStream=async()=>{
+    if(!liveVideoRef.current || !streamActive || liveVideoRef.current.readyState<2) return null
+    const sampleList=await desktop.replayPlanSamples(id,game?.player?.id)
+    if(!sampleList?.length) return null
+    const prevState=await desktop.replayState().catch(()=>null)
+    const frames=[]
+    const canvas=document.createElement('canvas')
+    canvas.width=1280
+    canvas.height=720
+    const ctx=canvas.getContext('2d')
+    if(!ctx) return null
+    try{
+      for(let i=0;i<sampleList.length;i++){
+        const s=sampleList[i]
+        setLiveCaptureMsg(`Capturing live frame ${i+1} of ${sampleList.length} (${clock(s.time)})…`)
+        await desktop.replayControl({id,action:'seek',time:s.time,paused:false})
+        for(let waitTry=0;waitTry<8;waitTry++){
+          await new Promise(r=>setTimeout(r,180))
+          const st=await desktop.replayState().catch(()=>null)
+          if(st && !st.seeking && Math.abs((st.time||0)-s.time)<=2.5) break
+        }
+        await desktop.replayControl({id,action:'pause'}).catch(()=>{})
+        await new Promise(r=>setTimeout(r,220))
+        ctx.drawImage(liveVideoRef.current,0,0,1280,720)
+        const dataUrl=canvas.toDataURL('image/jpeg',0.86)
+        frames.push({time:s.time,kind:s.kind,dataUrl})
+      }
+      if(prevState?.active){
+        await desktop.replayControl({id,time:prevState.time,paused:prevState.paused,speed:prevState.speed}).catch(()=>{})
+      }
+      return frames
+    }finally{
+      setLiveCaptureMsg('')
+    }
   }
   useEffect(()=>{
     setAutoPlayClip(false)
     setCurrentGameSec(null)
     clearTimeout(noteTimerRef.current)
     load().catch(e=>setError(e.message))
-    return ()=>clearTimeout(noteTimerRef.current)
+    return ()=>{
+      clearTimeout(noteTimerRef.current)
+      stopStreamTracks()
+    }
   },[id,kind])
+  useEffect(()=>{
+    const emb=data.embeddedReplay
+    if(emb?.active && emb.matchId===id){
+      setEmbedded(prev=>prev?.active&&prev.matchId===id?{...prev,...emb}:emb)
+      if(!liveStreamRef.current && playerMode!=='mp4'){
+        setPlayerMode('embedded')
+        connectLiveStream().catch(()=>{})
+      }
+    } else if(embedded?.active && embedded.matchId===id){
+      stopStreamTracks()
+      setEmbedded(null)
+    }
+  },[id,data.embeddedReplay?.active,data.embeddedReplay?.matchId])
+  useEffect(()=>{
+    if(!embedded?.active || embedded.matchId!==id) return
+    let activePoll=true
+    const tick=async()=>{
+      const st=await desktop.replayState().catch(()=>null)
+      if(!activePoll) return
+      if(st?.active && st.matchId===id){
+        setEmbedded(prev=>({...prev,...st}))
+        setCurrentGameSec(st.time)
+      } else {
+        stopStreamTracks()
+        setEmbedded(null)
+      }
+    }
+    const timer=setInterval(tick,400)
+    return ()=>{activePoll=false;clearInterval(timer)}
+  },[id,embedded?.active,embedded?.matchId])
+  useEffect(()=>{
+    if(streamActive && liveVideoRef.current && liveStreamRef.current && liveVideoRef.current.srcObject!==liveStreamRef.current){
+      liveVideoRef.current.srcObject=liveStreamRef.current
+      liveVideoRef.current.play?.().catch(()=>{})
+    }
+  },[streamActive,playerMode])
   useEffect(()=>{
     const runningNow=jobStatus==='running'&&jobForThisMatch?.kind==='autoCapture'
     if(wasConvertingRef.current&&!runningNow) setAutoPlayClip(true)
@@ -382,13 +525,21 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const activeSeconds=Math.max(1,Math.round((active.end??((active.time||0)+12))-(active.start??Math.max(0,(active.time||0)-8))))
   const videoFor=m=>findClipFor(media,m)
   const activeHasVod=!!videoFor(active)
+  const isEmbeddedActive=!!(embedded?.active && embedded.matchId===id)
+  const showEmbedded=(isEmbeddedActive && playerMode!=='mp4') || (!clip && isEmbeddedActive)
   const converting=data.job?.status==='running'&&data.job?.kind==='autoCapture'&&data.job?.id===id
   const snapshottingAi=data.job?.status==='running'&&data.job?.kind==='vision'&&data.job?.id===id&&!clip
   const otherJob=data.job?.status==='running'&&data.job?.id!==id ? data.job : null
   const otherJobGame=otherJob ? data.games.find(g=>g.id===otherJob.id) : null
   const otherJobName=otherJobGame ? `${names(otherJobGame.player.champion)}${otherJobGame.opponent?' vs '+names(otherJobGame.opponent):''}` : otherJob?.id
-  const totalDuration=Math.max(60,game.duration||1800,...allMoments.map(m=>(m.time||0)+15))
+  const totalDuration=Math.max(60,embedded?.length||game.duration||1800,...allMoments.map(m=>(m.time||0)+15))
   const jumpToSec=sec=>{
+    if(isEmbeddedActive && playerMode!=='mp4'){
+      setCurrentGameSec(sec)
+      replayCtrl({action:'seek',time:sec,paused:false})
+      mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
+      return true
+    }
     const hit=media.find(c=>c.start!=null&&c.start<=sec&&sec<=c.end)
     if(hit){
       setAutoPlayClip(true)
@@ -403,12 +554,22 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
       mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
       return true
     }
-    report(`Timestamp ${clock(sec)} isn't in your current clips — load the full-game MP4 to watch any timestamp.`)
+    if(replay?.canOpen){
+      startEmbeddedReplay(sec)
+      return true
+    }
+    report(`Timestamp ${clock(sec)} isn't in your current clips — launch the Live Replay or load the full-game MP4 to watch any timestamp.`)
     return false
   }
   const selectMoment=m=>{
     select(m.id)
     const targetSec=m.isAi ? m.time : m.start
+    if(isEmbeddedActive && playerMode!=='mp4' && Number.isFinite(targetSec)){
+      setCurrentGameSec(targetSec)
+      replayCtrl({action:'seek',time:targetSec,paused:false})
+      mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
+      return
+    }
     const found=videoFor(m)
     if(found){
       setAutoPlayClip(true)
@@ -434,12 +595,24 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   keyActionRef.current=e=>{
     if(e.key===' '){
       if(e.target?.closest?.('button, a, summary')) return
+      if(showEmbedded){
+        e.preventDefault()
+        e.stopPropagation()
+        replayCtrl({action:'toggle'})
+        return
+      }
       if(!videoRef.current) return
       e.preventDefault()
       e.stopPropagation()
       if(videoRef.current.paused) videoRef.current.play?.().catch(()=>{})
       else videoRef.current.pause?.()
     } else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+      if(showEmbedded){
+        e.preventDefault()
+        e.stopPropagation()
+        replayCtrl({action:'step',time:e.key==='ArrowRight'?5:-5})
+        return
+      }
       if(!videoRef.current) return
       e.preventDefault()
       e.stopPropagation()
@@ -505,6 +678,12 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     if(!rect.width) return
     const ratioX=Math.max(0,Math.min(1,(e.clientX-rect.left)/rect.width))
     const targetSec=Math.round(ratioX*totalDuration)
+    if(isEmbeddedActive && playerMode!=='mp4'){
+      const nearest=allMoments.reduce((best,m)=>!best||Math.abs((m.time||0)-targetSec)<Math.abs((best.time||0)-targetSec)?m:best,null)
+      if(nearest&&Math.abs((nearest.time||0)-targetSec)<=15) select(nearest.id)
+      jumpToSec(targetSec)
+      return
+    }
     const hasCov=media.some(c=>c.start!=null&&c.start<=targetSec&&targetSec<=c.end)
     if(hasCov){
       const nearest=allMoments.reduce((best,m)=>!best||Math.abs((m.time||0)-targetSec)<Math.abs((best.time||0)-targetSec)?m:best,null)
@@ -542,7 +721,9 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
         {game.participants?.length>1&&<Select label="Player POV" options={game.participants.map(x=>[x.id,names(x.champion)+(x.name?' · '+x.name.split('#')[0]:'')])} value={p.id} change={v=>load(Number(v))}/>}
       </div>
       {!demo&&<div className="actions row">
-        {replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={17}/>{hasFullGame?'Re-record full game':'Load full game MP4'} ({clock(game.duration)})</button>}
+        {replay?.canOpen&&!isEmbeddedActive&&<button className="primary" disabled={locked||liveLaunching} onClick={()=>startEmbeddedReplay(active?.time)}><Play size={16}/>{liveLaunching?'Launching Replay…':'Launch Live Replay'}</button>}
+        {isEmbeddedActive&&media.length>0&&<button className="chip" onClick={()=>setPlayerMode(showEmbedded?'mp4':'embedded')}>{showEmbedded?'Switch to Saved MP4':'Switch to Live Replay'}</button>}
+        {replay?.canOpen&&<button className="secondary" disabled={locked||liveLaunching} onClick={()=>start('autoCapture',{fullGame:true})}><Download size={16}/>{hasFullGame?'Re-export MP4':'Export MP4'}</button>}
         <button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Add video</button>
         <button className={review.done?'secondary':'primary'} onClick={()=>edit({done:!review.done,notes})}><Check size={17}/>{review.done?'Reviewed':'Mark reviewed'}</button></div>}
     </div>
@@ -567,7 +748,24 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     <div className="reviewLayout">
       <div>
         <section className="panel videoPanel" ref={mediaBox}>
-          {clip&&!converting?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls autoPlay={autoPlayClip} preload="metadata" playsInline ref={videoRef}
+          {showEmbedded?<div className="livePlayerWrap">
+            <video ref={liveVideoRef} autoPlay muted playsInline className="liveReplayVideo"/>
+            {!streamActive&&<div className="liveOverlayNotice">
+              <Spinner/>
+              <h3>Connecting to League replay window…</h3>
+              <p>If frames appear blank or disconnected, click Reconnect Stream or Pop Out Window below.</p>
+              <div className="row" style={{justifyContent:'center'}}>
+                <button type="button" className="primary" onClick={()=>connectLiveStream().catch(e=>report(e.message))}>Reconnect Stream</button>
+                <button type="button" className="secondary" onClick={()=>replayCtrl({action:'popout'})}>Bring Replay Forward</button>
+              </div>
+            </div>}
+            <div className="liveBadgeBar">
+              <span className="livePill"><i/>LIVE REPLAY</span>
+              {liveCaptureMsg&&<span className="liveCapturePill"><Spinner/> {liveCaptureMsg}</span>}
+              {!liveCaptureMsg&&<small>Zero MP4 wait · Replay API synced</small>}
+            </div>
+          </div>:
+          clip&&!converting?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls autoPlay={autoPlayClip} preload="metadata" playsInline ref={videoRef}
             onLoadedMetadata={e=>{
               e.target.playbackRate=playbackRate
               if(clip.start!=null&&clip.start<=active.time&&active.time<=clip.end){
@@ -581,16 +779,20 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             }}
             onError={()=>report('Cannot play this clip here. Use Show in folder to open the file locally.')}/>:
             converting?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
-              <h2>Loading replay clips…</h2>
+              <h2>Exporting MP4 clip…</h2>
               <p>{data.job.message} · {Math.round((data.job.progress||0)*100)}%</p>
               <progress value={data.job.progress||0} max={1}/>
               <p><small>Recording in the background — your League settings stay untouched.</small></p>
             </div></div>:
+            liveLaunching?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
+              <h2>Launching embedded League replay…</h2>
+              <p>Starting League&apos;s replay engine behind Coach Donger and locking onto {names(p.champion)} — seek anywhere immediately without waiting for MP4 conversion.</p>
+            </div></div>:
             snapshottingAi?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
-              <h2>Fast AI snapshot review in progress…</h2>
-              <p>{data.job.message} · {Math.round((data.job.progress||0)*100)}%</p>
+              <h2>{liveCaptureMsg?'Capturing live replay frames…':'Fast AI snapshot review in progress…'}</h2>
+              <p>{liveCaptureMsg || data.job.message} · {Math.round((data.job.progress||0)*100)}%</p>
               <progress value={data.job.progress||0} max={1}/>
-              <p><small>Grabbing selected key frames directly from your replay — skipping full video recording.</small></p>
+              <p><small>Grabbing selected key frames directly from your replay — zero MP4 encoding.</small></p>
             </div></div>:
             otherJob?<div className="placeholder" style={avatarStyle(p.champion)}><div><Spinner/>
               <h2>Another replay is currently loading</h2>
@@ -602,23 +804,24 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               </div>
             </div></div>:
             <div className="placeholder" style={avatarStyle(p.champion)}><div><Clapperboard size={28}/>
-              <h2>{demo?'Sample timeline':replay?.canOpen?'Ready to load replay':replay?.hasRofl&&!replay?.compatible?`Patch ${game.patch} replay expired`:'No replay saved'}</h2>
+              <h2>{demo?'Sample timeline':replay?.canOpen?'Embedded Live Replay Ready':replay?.hasRofl&&!replay?.compatible?`Patch ${game.patch} replay expired`:'No replay saved'}</h2>
               <p>{demo?'Choose a moment to see coaching notes.':
-                replay?.canOpen?'Run a fast AI review from selected replay frames, or record MP4 clips below (future live games record automatically).':
+                replay?.canOpen?'Launch League\'s replay directly inside Coach Donger with instant seek, speed control, and camera switching — no MP4 wait or extra disk storage required.':
                 replay?.hasRofl&&!replay?.compatible?`League updated to Patch ${replay.installedPatch}, so older Patch ${game.patch} replays can’t be loaded.`:
                 'No replay file was found for this match. You can still attach your own video recording below.'}</p>
               {!demo&&replay?.canOpen&&<>
                 <div className="vodActions">
-                  <button className="primary" disabled={locked} onClick={()=>{
+                  <button className="primary" disabled={locked||liveLaunching} onClick={()=>startEmbeddedReplay(active?.time)}><Play size={16}/>Launch Embedded Replay</button>
+                  <button className="secondary" disabled={locked||liveLaunching} onClick={()=>{
                     setConsoleTab('ai')
                     if(tools?.vision?.ready) start('vision',{})
                     else modal('settings')
-                  }}><Sparkles size={16}/>{tools?.vision?.ready?(nonRift?'Fast AI Brawl Recap (Frames only)':'Fast AI Review (Frames only)'):'Configure AI for Fast Frame Review'}</button>
-                  {moments.length>0&&game.reviewSeconds>0&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Highlights MP4 ({clock(game.reviewSeconds)})</button>}
-                  <button className="secondary" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={16}/>Full game MP4 ({clock(game.duration)})</button>
+                  }}><Sparkles size={16}/>{tools?.vision?.ready?(nonRift?'Fast AI Brawl Recap':'Fast AI Review (Frames)'):'Configure AI'}</button>
                 </div>
                 <div className="vodSub">
-                  <button className="link muted" disabled={locked} onClick={()=>showAdd(true)}><Upload size={14}/>Use my own video file instead</button>
+                  <button className="link muted" disabled={locked||liveLaunching} onClick={()=>start('autoCapture',{fullGame:true})}><Download size={14}/>Export Full MP4 ({clock(game.duration)})</button>
+                  <span className="muted">·</span>
+                  <button className="link muted" disabled={locked} onClick={()=>showAdd(true)}><Upload size={14}/>Attach my own MP4</button>
                 </div>
               </>}
               {!demo&&!replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Add video recording</button>}
@@ -627,12 +830,12 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             <span className="tlTime">{currentGameSec!=null?clock(currentGameSec):'0:00'}</span>
             <div className="vodTimeline" onClick={onTimelineBarClick} role="slider" aria-label="Match moment timeline"
               aria-valuemin={0} aria-valuemax={Math.round(totalDuration)} aria-valuenow={Math.round(currentGameSec??active?.time??0)}>
-              {media.filter(c=>c.start!=null&&c.end!=null).map(c=>{
+              {(showEmbedded ? [{start:0,end:totalDuration,key:'live-full'}] : media.filter(c=>c.start!=null&&c.end!=null)).map(c=>{
                 const left=Math.max(0,Math.min(100,(c.start/totalDuration)*100))
                 const width=Math.max(1,Math.min(100-left,((c.end-c.start)/totalDuration)*100))
                 return <span key={c.key} className="tlCoverage" style={{left:left+'%',width:width+'%'}}/>
               })}
-              {currentGameSec!=null&&clip?.start!=null&&<span className="tlPlayhead" style={{left:Math.max(0,Math.min(100,(currentGameSec/totalDuration)*100))+'%'}}/>}
+              {currentGameSec!=null&&(showEmbedded||clip?.start!=null)&&<span className="tlPlayhead" style={{left:Math.max(0,Math.min(100,(currentGameSec/totalDuration)*100))+'%'}}/>}
               {allMoments.map(m=>{
                 const pct=Math.min(98.5,Math.max(1.5,((m.time||0)/totalDuration)*100))
                 const cls=pinClass(m)
@@ -645,9 +848,33 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                   onClick={e=>{e.stopPropagation();selectMoment(m)}}/>
               })}
             </div>
-            <span className="tlTime">{clock(game.duration||totalDuration)}</span>
+            <span className="tlTime">{clock(totalDuration)}</span>
           </div>}
-          {(clip||media.length>0)&&!converting&&<div className="between mediaTools">
+          {showEmbedded&&<div className="between mediaTools">
+            <div className="row" style={{flexWrap:'wrap',gap:8}}>
+              <button type="button" className="primary" style={{padding:'6px 12px',minHeight:30}} onClick={()=>replayCtrl({action:'toggle'})} title="Play / Pause (Space)">
+                {embedded?.paused?<Play size={14}/>:<Pause size={14}/>} {embedded?.paused?'Play':'Pause'}
+              </button>
+              <button type="button" className="speedBtn" onClick={()=>replayCtrl({action:'step',time:-5})} title="Rewind 5s (←)"><RotateCcw size={13}/> 5s</button>
+              <button type="button" className="speedBtn" onClick={()=>replayCtrl({action:'step',time:5})} title="Forward 5s (→)">5s <RotateCw size={13}/></button>
+              <div className="speedGroup" role="group" aria-label="Replay speed">
+                {[0.5,1,1.5,2,4].map(spd=><button key={spd} type="button" className={'speedBtn'+(Math.abs((embedded?.speed||1)-spd)<0.05?' active':'')} onClick={()=>replayCtrl({action:'speed',speed:spd})}>{spd}x</button>)}
+              </div>
+              {game.participants?.length>1&&<Select label="Camera POV" icon={Camera} options={game.participants.map(x=>[x.id,names(x.champion)])} value={embedded?.playerId||p.id} change={v=>replayCtrl({action:'camera',playerId:Number(v)})}/>}
+              <button type="button" className="speedBtn" onClick={()=>replayCtrl({action:'mute'})} title={embedded?.muted?'Unmute replay audio':'Mute replay audio'}>
+                {embedded?.muted?<VolumeX size={14}/>:<Volume2 size={14}/>}
+              </button>
+              {visibleMoments.length>1&&<div className="momentNav" title="Keyboard: [ previous · ] next · Space play/pause · ←/→ seek 5s">
+                <button type="button" className="speedBtn" disabled={activeIdx<=0} onClick={()=>stepMoment(-1)} aria-label="Previous moment ([)"><ChevronLeft size={14}/></button>
+                <button type="button" className="speedBtn" disabled={activeIdx>=visibleMoments.length-1} onClick={()=>stepMoment(1)} aria-label="Next moment (])"><ChevronRight size={14}/></button>
+              </div>}
+            </div>
+            <div className="row" style={{flexWrap:'wrap',gap:8}}>
+              <button type="button" className="link" onClick={()=>connectLiveStream().catch(e=>report(e.message))} title="Refresh capture stream"><RefreshCw size={14}/>Reconnect</button>
+              <button type="button" className="link muted" onClick={stopEmbeddedReplay}><Square size={13}/>Close replay</button>
+            </div>
+          </div>}
+          {!showEmbedded&&(clip||media.length>0)&&!converting&&<div className="between mediaTools">
             <div className="row" style={{flexWrap:'wrap',gap:10}}>
               {showVideoSelect&&<Select label="Video" icon={Film} options={[...(!clip?[['','Select a converted clip ('+media.length+')']]:[]),...media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':(m.fullGame||(m.start<=15&&m.end>=game.duration-30))?`Full game VOD (${clock(m.start)} – ${clock(m.end)})`:clock(m.start)+' – '+clock(m.end)])]} value={video} change={k=>{if(k){setAutoPlayClip(true);play(k)}}}/>}
               {clip&&<div className="speedGroup" role="group" aria-label="Playback speed">
@@ -688,9 +915,9 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               <strong>{active.climbTone==='good'?'▲ Climb progress: ':active.climbTone==='bad'?'▼ Overarching climb trend: ':'◆ Matchup & climb context: '}</strong>
               {active.climbNote}
             </p>}
-            {clip&&!activeHasVod&&moments.some(m=>m.id===active.id)&&<div className="between">
-              <small>{converting?data.job.message:'This moment hasn’t been converted to video yet.'}</small>
-              {replay?.canOpen&&!converting&&<button className="link" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={14}/>Convert {active.title} to MP4 ({clock(activeSeconds)})</button>}
+            {clip&&!activeHasVod&&!showEmbedded&&moments.some(m=>m.id===active.id)&&<div className="between">
+              <small>{converting?data.job.message:'This moment hasn’t been converted to MP4 yet — launch Live Replay or convert this moment.'}</small>
+              {replay?.canOpen&&!converting&&<button className="link" disabled={locked} onClick={()=>startEmbeddedReplay(active.start)}><Play size={14}/>Watch live at {clock(active.start)}</button>}
             </div>}
           </div>
         </section>
@@ -745,11 +972,23 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                 </div>
               </div>}
               <div className="row actions">
-                <button className="primary" disabled={locked||(!clip&&!replay?.canOpen)||!tools?.vision.ready} onClick={()=>start('vision',clip&&clip.start==null?{key:video}:{})}><Sparkles size={16}/>{review.ai?(nonRift?'Re-run brawl recap':'Re-run AI review'):(!clip&&replay?.canOpen?(nonRift?'Fast AI Brawl Recap (Frames only)':'Fast AI Review (Frames only)'):(nonRift?`Recap ${clip?.start!=null?'brawl VOD':'highlight'}`:`Review ${clip?.start!=null?'match VOD':'highlight'}`))}</button>
-                <button className="secondary" disabled={locked||(!clip&&!replay?.canOpen)} onClick={async()=>{
+                <button className="primary" disabled={locked||(!clip&&!replay?.canOpen&&!isEmbeddedActive)||!tools?.vision.ready} onClick={async()=>{
+                  if(isEmbeddedActive && streamActive){
+                    setBusy(true)
+                    try{
+                      const frames=await captureFramesFromLiveStream()
+                      await start('vision',{...(frames?{clientFrames:frames}:{})})
+                    }catch(e){report(e.message)}
+                    finally{setBusy(false)}
+                  } else {
+                    start('vision',clip&&clip.start==null?{key:video}:{})
+                  }
+                }}><Sparkles size={16}/>{liveCaptureMsg || (review.ai?(nonRift?'Re-run brawl recap':'Re-run AI review'):(isEmbeddedActive&&streamActive?'AI Review from Live Replay':(!clip&&replay?.canOpen?(nonRift?'Fast AI Brawl Recap (Frames only)':'Fast AI Review (Frames only)'):(nonRift?`Recap ${clip?.start!=null?'brawl VOD':'highlight'}`:`Review ${clip?.start!=null?'match VOD':'highlight'}`))))}</button>
+                <button className="secondary" disabled={locked||(!clip&&!replay?.canOpen&&!isEmbeddedActive)} onClick={async()=>{
                   setBusy(true)
                   try{
-                    const pack=await desktop.prepareWebPack(id,p.id,clip&&clip.start==null?video:undefined)
+                    const frames=isEmbeddedActive && streamActive ? await captureFramesFromLiveStream() : undefined
+                    const pack=await desktop.prepareWebPack(id,p.id,clip&&clip.start==null?video:undefined,frames)
                     setWebPack(pack)
                     report('Copied match snapshot sheet to clipboard! Paste into your web chat, then click Copy prompt.')
                   }catch(e){report(e.message)}

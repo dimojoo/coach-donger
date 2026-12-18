@@ -281,3 +281,36 @@ test('vision job snapshots replay stills directly when no saved MP4 VOD exists f
   assert.equal(db.cuts[id], undefined)
   assert.deepEqual(db.reviews[id][1].ai, ai)
 })
+
+test('vision job uses clientFrames from embedded live replay without invoking snapshotStills or requiring MP4s', async t => {
+  let snapshotCalled = 0
+  let receivedFrames = null
+  const ai = { model: 'Gemini · gemini-2.5-flash', text: '5:10 [RIGHT] Clean combo.', frames: 2 }
+  const { jobs, db } = await fixture(t, {
+    snapshotStills: async () => {
+      snapshotCalled++
+      return []
+    },
+    vision: async args => {
+      receivedFrames = args.preCapturedFrames
+      return ai
+    }
+  })
+
+  jobs.start({
+    kind: 'vision',
+    id,
+    analysis,
+    duration: 1800,
+    patch: '16.24',
+    clientFrames: [
+      { time: 310, kind: 'kill', buffer: Buffer.from('live-jpg-1') },
+      { time: 455, kind: 'fight', buffer: Buffer.from('live-jpg-2') }
+    ]
+  })
+  await jobs.done
+  assert.equal(jobs.state.status, 'done')
+  assert.equal(snapshotCalled, 0)
+  assert.equal(receivedFrames.length, 2)
+  assert.deepEqual(db.reviews[id][1].ai, ai)
+})
