@@ -35,10 +35,10 @@ jobs:
           node build.mjs
           if ("${{ github.ref_type }}" -eq "tag") {
             npx electron-builder --win nsis --publish always
-            $verExe = Get-ChildItem release\League-of-Legends-Coach-Setup-*.exe | Select-Object -First 1
+            $verExe = Get-ChildItem release\CoachHeimer-Setup-*.exe | Select-Object -First 1
             if ($verExe) {
-              Copy-Item $verExe.FullName "release\League-of-Legends-Coach-Setup.exe" -Force
-              gh release upload "${{ github.ref_name }}" "release\League-of-Legends-Coach-Setup.exe" --clobber
+              Copy-Item $verExe.FullName "release\CoachHeimer-Setup.exe" -Force
+              gh release upload "${{ github.ref_name }}" "release\CoachHeimer-Setup.exe" --clobber
             }
           } else {
             npx electron-builder --win nsis --publish never
@@ -47,7 +47,7 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: League-of-Legends-Coach-Windows
+          name: CoachHeimer-Windows
           path: |
             release/*.exe
             release/*.blockmap

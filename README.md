@@ -1,8 +1,8 @@
-# League of Legends Coach
+# CoachHeimer
 
-### [⬇ Download Windows Installer (`League-of-Legends-Coach-Setup.exe`)](https://github.com/dimojoo/league-of-legends-coach/releases/latest/download/League-of-Legends-Coach-Setup.exe)
+### [⬇ Download Windows Installer (`CoachHeimer-Setup.exe`)](https://github.com/dimojoo/coachheimer/releases/latest/download/CoachHeimer-Setup.exe)
 
-> **No Node.js or local building required!** Click the link above to download the prebuilt Windows x64 installer directly from GitHub, or double-click **`Install League of Legends Coach.cmd`** if you downloaded this repository as a ZIP.
+> **No Node.js or local building required!** Click the link above to download the prebuilt Windows x64 installer directly from GitHub, or double-click **`Install CoachHeimer.cmd`** if you downloaded this repository as a ZIP.
 >
 > Includes Desktop & Start Menu shortcuts, a full Windows Uninstaller in **Settings → Installed Apps**, and automatic background updates.
 
@@ -32,4 +32,4 @@ npm run package
 
 ## Disclaimer
 
-League of Legends Coach is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+CoachHeimer is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.

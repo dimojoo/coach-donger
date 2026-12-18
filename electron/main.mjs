@@ -20,7 +20,7 @@ import { buildOpggVerdicts, OpggService, pairOpggMatch, platformToOpggRegion } f
 import { buildAiClimbBrief, buildClimbProfile, enrichMomentsWithClimb, evaluateMatchAgainstClimb } from '../lib/climb.mjs'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
-if (app.isPackaged) app.setName('League of Legends Coach')
+if (app.isPackaged) app.setName('CoachHeimer')
 const envCandidates = app.isPackaged
   ? [path.join(path.dirname(process.execPath), '.env'), path.join(app.getPath('userData'), '.env')]
   : [path.join(project, '.env')]
@@ -55,9 +55,13 @@ const types = {
   '.mp4': 'video/mp4'
 }
 
-const legacyDataDir = path.join(app.getPath('appData'), 'League Coach', 'data')
+const legacyDataDirs = [
+  path.join(app.getPath('appData'), 'League Coach', 'data'),
+  path.join(app.getPath('appData'), 'League of Legends Coach', 'data')
+]
+const existingLegacyData = legacyDataDirs.find(dir => existsSync(dir))
 const defaultDataDir = app.isPackaged
-  ? (existsSync(legacyDataDir) ? legacyDataDir : path.join(app.getPath('userData'), 'data'))
+  ? (existingLegacyData || path.join(app.getPath('userData'), 'data'))
   : path.join(project, '.data')
 const root = path.resolve(process.env.COACH_DATA_DIR || defaultDataDir)
 const store = openStore(root)
@@ -817,7 +821,7 @@ function createWindow() {
     show: !smoke,
     frame: false,
     thickFrame: true,
-    title: 'League of Legends Coach',
+    title: 'CoachHeimer',
     icon: existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#010a13',
     autoHideMenuBar: true,
