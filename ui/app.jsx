@@ -193,9 +193,9 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
         <button className={'switch '+(auto?'enabled':'')} role="switch" aria-label="Automatic downloads" aria-checked={auto} onClick={()=>setAuto(!auto)}><span/></button></div>
       <div className="config"><div><h3>Include ARAM &amp; Normal games</h3><p>Off by default (Ranked Solo/Duo &amp; Flex only). Turn on to also review ARAM and Normal games.</p></div>
         <button type="button" className={'switch '+(includeCasualModes?'enabled':'')} role="switch" aria-label="Include ARAM and Normal games" aria-checked={includeCasualModes} onClick={()=>setIncludeCasualModes(!includeCasualModes)}><span/></button></div>
-      <div className="config"><div><h3>Replay storage limit</h3><p>{data.stored} downloaded replays stored</p></div>
+      <div className="config"><div><h3>VOD &amp; replay storage limit</h3><p>Keeps the newest {keep} games of VODs &amp; replays ({data.stored} replays stored)</p></div>
         <Select label="Replay limit" options={[3,5,10].map(n=>[n,n+' games'])} value={keep} change={v=>setKeep(Number(v))}/></div>
-      <p>Oldest auto-downloaded replays are removed past this limit. Your clips, stats, and notes always stay saved.</p>
+      <p>VOD MP4s and auto-downloaded replays older than this limit are automatically deleted to save disk space. Your match stats, AI reviews, and notes always stay saved.</p>
       <div className="aiBox">
         <div className="between">
           <h3><FolderOpen size={16}/>League folder &amp; config.json</h3>

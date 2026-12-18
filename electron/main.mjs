@@ -691,6 +691,7 @@ function registerIpc() {
     cfgStore.syncToDb()
     cfgStore.save()
     save()
+    await jobs.pruneOldVods().catch(() => {})
     await watcher.poll()
     return overview()
   })
@@ -993,6 +994,7 @@ if (!singleLock) {
     createWindow()
     await recoverGameCfgBackup().catch(() => {})
     ensureReplayApiEnabled().catch(() => {})
+    jobs.pruneOldVods().catch(() => {})
     if (process.env.COACH_SMOKE_TEST !== '1') {
       liveRecorder.start()
       updater.scheduleAutoCheck()

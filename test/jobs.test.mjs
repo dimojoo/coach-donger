@@ -220,3 +220,30 @@ test('single-moment autoCapture pulls only the selected moment and merges with p
   assert.deepEqual(db.cuts[id].map(c => [c.start, c.end]), [[0, 75], [210, 235]])
   assert.equal(existsSync(priorClip), true)
 })
+
+test('pruneOldVods deletes VOD files older than the configured keep limit while preserving match reviews', async t => {
+  const { jobs, root, db } = await fixture(t)
+  db.settings = { keep: 2 }
+  db.matches = {
+    NA1_1: { id: 'NA1_1', playedAt: 1000 },
+    NA1_2: { id: 'NA1_2', playedAt: 2000 },
+    NA1_3: { id: 'NA1_3', playedAt: 3000 }
+  }
+  db.reviews = { NA1_1: { 1: { notes: 'keep my notes' } } }
+  const files = {}
+  for (const mid of ['NA1_1', 'NA1_2', 'NA1_3']) {
+    const dir = await mkdtemp(path.join(root, `clips-${mid}-`))
+    const f = path.join(dir, `review-${mid}-full.mp4`)
+    await writeFile(f, 'video-data')
+    files[mid] = f
+    db.cuts[mid] = [{ file: f, start: 0, end: 1800, fullGame: true }]
+  }
+
+  const removed = await jobs.pruneOldVods()
+  assert.equal(removed, 1)
+  assert.equal(existsSync(files.NA1_1), false)
+  assert.equal(db.cuts.NA1_1, undefined)
+  assert.equal(existsSync(files.NA1_2), true)
+  assert.equal(existsSync(files.NA1_3), true)
+  assert.equal(db.reviews.NA1_1[1].notes, 'keep my notes')
+})
