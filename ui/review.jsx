@@ -156,7 +156,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     <div className="reviewLayout">
       <div>
         <section className="panel videoPanel" ref={mediaBox}>
-          {clip&&!converting?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls autoPlay={autoPlayClip} preload="auto" playsInline ref={videoRef}
+          {clip&&!converting?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls autoPlay={autoPlayClip} preload="metadata" playsInline ref={videoRef}
             onLoadedMetadata={e=>{
               if(clip.start!=null&&clip.start<=active.time&&active.time<=clip.end){
                 e.target.currentTime=Math.max(0,active.start-clip.start)

@@ -263,3 +263,23 @@ test('backfills older match history summaries while keeping replay downloads cap
   // Replay download only requested for the top recent game (never older than top 10)
   assert.deepEqual(downloaded, ['NA1_20'])
 })
+
+test('when auto download is off, syncs match history stats without downloading replays', async t => {
+  const f = await fixture(t)
+  f.db.settings.auto = false
+  f.snapshot.games = [game(10), game(9)]
+  const downloaded = []
+  f.watcher.connect = async () => ({
+    snapshot: async () => f.snapshot,
+    fetchGame: async id => ({ id, playedAt: f.now, duration: 1800, queue: 'Ranked Solo/Duo', participants: [], hasTimeline: false, events: [], dated: true }),
+    download: async id => {
+      downloaded.push(id)
+      return { state: 'requested' }
+    }
+  })
+  await f.watcher.tick()
+  assert.equal(f.watcher.state.connected, true)
+  assert.ok(f.db.matches.NA1_10)
+  assert.ok(f.db.matches.NA1_9)
+  assert.deepEqual(downloaded, [])
+})

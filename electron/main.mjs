@@ -950,16 +950,21 @@ if (!singleLock) {
       liveRecorder.start()
       updater.scheduleAutoCheck()
     }
+    let lastSig = ''
     const pollAndNotify = async () => {
       await watcher.poll()
       await liveRecorder.processPending().catch(() => {})
       if (process.env.COACH_SMOKE_TEST !== '1') {
         opgg.refreshProfile().catch(() => {})
       }
-      notifyWindow()
+      const sig = `${Object.keys(db.matches).length}|${watcher.state.connected}|${watcher.state.message}|${jobs.state?.status || ''}|${liveRecorder.state?.status || ''}`
+      if (sig !== lastSig) {
+        lastSig = sig
+        notifyWindow()
+      }
     }
     await pollAndNotify()
-    pollTimer = setInterval(pollAndNotify, 30_000)
+    pollTimer = setInterval(pollAndNotify, 120_000)
     pollTimer.unref()
   })
 

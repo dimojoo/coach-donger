@@ -32,7 +32,7 @@ function Header({data,page,go,modal,winState,winAct}) {
           {rec?.status==='recording'&&<button className="recPill" onClick={()=>modal('settings')} title={rec.message}><i/><span>REC{rec.champion?' · '+rec.champion:''}</span></button>}
           {(rec?.status==='finalizing'||rec?.status==='slicing')&&<button className="recPill busy" onClick={()=>modal('settings')} title={rec.message}><Spinner/><span>Slicing MP4</span></button>}
           <button className="connection" onClick={()=>modal('settings')} title={data.watch.message}>
-            <i className={on?(linked?'live':'idle'):''}/><span>{!on?'Paused':linked?'Client Linked':'Waiting for League'}</span>
+            <i className={linked?'live':'idle'}/><span>{linked?(on?'Client Linked · Auto-DL':'Client Linked'):'Waiting for League'}</span>
           </button>
           <button className="identity" title="Summoner & Riot Sync" onClick={()=>modal('sync')}>
             <span className="summonerRing">
@@ -170,7 +170,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
         <button className={'switch '+(autoRecord?'enabled':'')} role="switch" aria-label="Auto-record live matches" aria-checked={autoRecord} onClick={()=>setAutoRecord(!autoRecord)}><span/></button></div>
       <div className="config"><div><h3>Delete raw recording after slicing</h3><p>Removes the full-game temp file once your highlight MP4 clips are cut so disk space stays small.</p></div>
         <button className={'switch '+(deleteRawRecording?'enabled':'')} role="switch" aria-label="Delete raw recording after slicing" aria-checked={deleteRawRecording} onClick={()=>setDeleteRawRecording(!deleteRawRecording)}><span/></button></div>
-      <div className="config"><div><h3>Auto-download replays</h3><p>Check League every 30 seconds. Downloads pause while you queue or play.</p></div>
+      <div className="config"><div><h3>Auto-download past replays in background</h3><p>Off by default to save CPU &amp; disk. Turn on only if you want Coach Heimer to pre-download .rofl files in the background — otherwise replays load on demand when you click a specific game.</p></div>
         <button className={'switch '+(auto?'enabled':'')} role="switch" aria-label="Automatic downloads" aria-checked={auto} onClick={()=>setAuto(!auto)}><span/></button></div>
       <div className="config"><div><h3>Replay limit</h3><p>{data.stored} automatic downloads stored</p></div>
         <Select label="Replay limit" options={[3,5,10].map(n=>[n,n+' games'])} value={keep} change={v=>setKeep(Number(v))}/></div>

@@ -2,7 +2,7 @@
   "name": "coach-heimer",
   "productName": "Coach Heimer",
   "private": true,
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Coach Heimer — Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
   "author": "dimojoo",
   "repository": {
