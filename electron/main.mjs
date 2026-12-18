@@ -581,7 +581,7 @@ function registerIpc() {
     return match
   }
 
-  handle('coach:job', async ({ kind, id, player, filePath, offset, key, momentId }) => {
+  handle('coach:job', async ({ kind, id, player, filePath, offset, key, momentId, fullGame }) => {
     const playerId = Number(player)
     if (kind === 'vision') await ensureTimelineState(id)
     const analysis = kind === 'vision'
@@ -597,6 +597,7 @@ function registerIpc() {
       patch: analysis.patch,
       roflPath: roflFor(id),
       momentId: momentId ?? undefined,
+      fullGame: !!fullGame,
       filePath: kind === 'cut' ? filePath : undefined,
       mediaKey: key || undefined,
       offset: Number(offset || 0)

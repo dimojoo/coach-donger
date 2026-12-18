@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,Focus,FolderOpen,Image,Lightbulb,Play,Plus,RefreshCw,Save,Scale,Settings2,Skull,Sparkles,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video} from 'lucide-react'
 import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,avatarStyle} from './common'
 
-const kinds={opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
+const kinds={ai:['AI Review',Sparkles],opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
 const roleRank={TOP:0,JUNGLE:1,MIDDLE:2,BOTTOM:3,UTILITY:4,SUPPORT:4}
 const DD_FALLBACK='16.24.1'
 const itemUrl=(id,ver)=>`https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${id}.png`
@@ -132,46 +132,74 @@ function highlightInlineTimes(text, onJump) {
   })
 }
 
-function AiVerdicts({ text, onJump }) {
+function parseAiVerdicts(text) {
   const blocks = String(text || '').trim().split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean)
-  if (!blocks.length) return null
+  return blocks.map((block, i) => {
+    const m = /^(?:\*\*)?(\d{1,2}:\d{2})(?:\*\*)?\s+\[(RIGHT|WRONG)\]\s*([\s\S]+)$/i.exec(block)
+    if (!m) {
+      return { id: `ai-${i}`, kind: 'ai', isAi: true, note: true, time: null, timeStr: '', verdict: 'mixed', title: 'AI Note', body: block, fix: '' }
+    }
+    const timeStr = m[1]
+    const timeSec = parseClockSec(timeStr)
+    const isRight = m[2].toUpperCase() === 'RIGHT'
+    let rest = m[3].trim()
+    let title = ''
+    const colonIdx = rest.indexOf(':')
+    if (colonIdx > 0 && colonIdx <= 90 && !/^(?:Fix|http)/i.test(rest.slice(0, colonIdx))) {
+      title = rest.slice(0, colonIdx).replace(/^\*\*|\*\*$/g, '').trim()
+      rest = rest.slice(colonIdx + 1).trim()
+    }
+    let body = rest
+    let fix = ''
+    const fixMatch = /\s+(?:\*\*)?Fix:(?:\*\*)?\s+([\s\S]+)$/i.exec(rest)
+    if (fixMatch) {
+      body = rest.slice(0, fixMatch.index).trim()
+      fix = fixMatch[1].trim()
+    }
+    const t = timeSec ?? 0
+    return {
+      id: `ai-${i}`,
+      kind: 'ai',
+      isAi: true,
+      note: false,
+      time: timeSec,
+      start: Math.max(0, t - 8),
+      end: t + 12,
+      timeStr,
+      isRight,
+      verdict: isRight ? 'good' : 'bad',
+      verdictLabel: isRight ? 'AI · Right' : 'AI · Wrong',
+      title: title || (isRight ? 'AI: Good play' : 'AI: Mistake'),
+      detail: body,
+      coaching: fix,
+      body,
+      fix
+    }
+  })
+}
+
+function AiVerdicts({ text, onJump }) {
+  const items = parseAiVerdicts(text)
+  if (!items.length) return null
   return <div className="aiVerdictList">
-    {blocks.map((block, i) => {
-      const m = /^(?:\*\*)?(\d{1,2}:\d{2})(?:\*\*)?\s+\[(RIGHT|WRONG)\]\s*([\s\S]+)$/i.exec(block)
-      if (!m) {
+    {items.map((item, i) => {
+      if (item.note) {
         return <div key={i} className="aiCard note">
-          <p className="aiBody">{highlightInlineTimes(block, onJump)}</p>
+          <p className="aiBody">{highlightInlineTimes(item.body, onJump)}</p>
         </div>
       }
-      const timeStr = m[1]
-      const timeSec = parseClockSec(timeStr)
-      const isRight = m[2].toUpperCase() === 'RIGHT'
-      let rest = m[3].trim()
-      let title = ''
-      const colonIdx = rest.indexOf(':')
-      if (colonIdx > 0 && colonIdx <= 90 && !/^(?:Fix|http)/i.test(rest.slice(0, colonIdx))) {
-        title = rest.slice(0, colonIdx).replace(/^\*\*|\*\*$/g, '').trim()
-        rest = rest.slice(colonIdx + 1).trim()
-      }
-      let body = rest
-      let fix = ''
-      const fixMatch = /\s+(?:\*\*)?Fix:(?:\*\*)?\s+([\s\S]+)$/i.exec(rest)
-      if (fixMatch) {
-        body = rest.slice(0, fixMatch.index).trim()
-        fix = fixMatch[1].trim()
-      }
-      return <div key={i} className={'aiCard ' + (isRight ? 'good' : 'bad')}>
+      return <div key={i} className={'aiCard ' + (item.isRight ? 'good' : 'bad')}>
         <div className="aiCardHead">
-          <button type="button" className="aiTimePill" onClick={() => timeSec != null && onJump?.(timeSec)} title={`Jump video to ${timeStr}`}>
-            <Play size={11}/>{timeStr}
+          <button type="button" className="aiTimePill" onClick={() => item.time != null && onJump?.(item.time)} title={`Jump video to ${item.timeStr}`}>
+            <Play size={11}/>{item.timeStr}
           </button>
-          <span className={'verdictBadge ' + (isRight ? 'good' : 'bad')}>{isRight ? 'Right' : 'Wrong'}</span>
-          {title && <h3>{title}</h3>}
+          <span className={'verdictBadge ' + (item.isRight ? 'good' : 'bad')}>{item.isRight ? 'Right' : 'Wrong'}</span>
+          {item.title && <h3>{item.title}</h3>}
         </div>
-        {body && <p className="aiBody">{highlightInlineTimes(body, onJump)}</p>}
-        {fix && <div className="aiFixBox">
+        {item.body && <p className="aiBody">{highlightInlineTimes(item.body, onJump)}</p>}
+        {item.fix && <div className="aiFixBox">
           <span className="aiFixTag">Fix</span>
-          <span>{highlightInlineTimes(fix, onJump)}</span>
+          <span>{highlightInlineTimes(item.fix, onJump)}</span>
         </div>}
       </div>
     })}
@@ -181,6 +209,7 @@ function AiVerdicts({ text, onJump }) {
 function AddVideo({game,tools,close,start,checkTools,report}){
   const [file,choose]=useState(null)
   const [offset,shift]=useState(0)
+  const [fullGame,setFullGame]=useState(true)
   const pick=async()=>{
     try{
       const res=await desktop.pickVideoFile()
@@ -197,16 +226,20 @@ function AddVideo({game,tools,close,start,checkTools,report}){
     choose({filePath,name:dropped.name})
   }
   return <Modal title="Add video" close={close}>
-    <p>Coach Donger will cut {game.clips.length} clips totaling {clock(game.reviewSeconds)} directly from your recording on disk. Overlapping moments share a clip.</p>
+    <p>{fullGame
+      ? 'Attach your full-game MP4 so every highlight and AI review timestamp can seek anywhere in the match.'
+      : `Coach Donger will cut ${game.clips.length} clips totaling ${clock(game.reviewSeconds)} directly from your recording on disk.`}</p>
     <button type="button" className="drop" onClick={pick} onDragOver={e=>e.preventDefault()} onDrop={drop}>
       <Upload size={26}/><b>{file?.name || 'Choose a game recording'}</b><small>MP4 or WebM · reads directly from disk</small>
     </button>
+    <div className="config"><div><h3>Keep full-game video</h3><p>Recommended so all AI review timestamps work across the whole match.</p></div>
+      <button type="button" className={'switch '+(fullGame?'enabled':'')} role="switch" aria-label="Keep full-game video" aria-checked={fullGame} onClick={()=>setFullGame(!fullGame)}><span/></button></div>
     <label>Game start in recording (seconds)<input type="number" value={offset} step="any" onChange={e=>shift(e.target.value)}/></label>
     <small>Use 30 if the game begins 30 seconds into the video. Use −30 if recording began 30 seconds late.</small>
-    <button className="primary wide" disabled={!file} onClick={()=>start('cut',{filePath:file.filePath,offset:Number(offset)})}>Cut highlights</button>
+    <button className="primary wide" disabled={!file} onClick={()=>start('cut',{filePath:file.filePath,offset:Number(offset),fullGame})}>{fullGame?'Attach full-game VOD':'Cut highlights'}</button>
     <div className="between"><h3>Capture from League</h3><button className="icon" onClick={checkTools} aria-label="Check capture status"><RefreshCw size={16}/></button></div>
     <p>{tools?.capture.ready?'Confirm the open replay is '+game.id+' and lock the camera on '+names(game.player.champion)+'. Recording runs at normal speed.':tools?.capture.reason || 'Checking replay…'}</p>
-    <button className="secondary wide" disabled={!tools?.capture.ready} onClick={()=>start('capture')}><Video size={17}/> Record open replay</button>
+    <button className="secondary wide" disabled={!tools?.capture.ready} onClick={()=>start('capture',{fullGame})}><Video size={17}/> {fullGame?'Record full game from open replay':'Record highlights from open replay'}</button>
   </Modal>
 }
 
@@ -263,26 +296,49 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   if(error)return <div className="empty"><p>{error}</p><button className="secondary" onClick={()=>go('reviews')}>Back to matches</button></div>
   if(!game)return <div className="empty"><Spinner/> Preparing highlights…</div>
   const {player:p,stats,moments,review,media,demo,replay,opgg,matchClimb}=game
+  const aiItems=parseAiVerdicts(review.ai?.text).filter(item=>!item.note && item.time!=null)
+  const allMoments=[...moments,...aiItems].sort((a,b)=>(a.time??0)-(b.time??0))
   const clip=media.find(m=>m.key===video)
-  const active=moments.find(m=>m.id===selected)||moments[0]
-  const activeSeconds=Math.max(1,Math.round(active.end-active.start))
+  const hasFullGame=media.some(c=>c.fullGame || (c.start!=null && c.start<=15 && c.end>=game.duration-30))
+  const active=allMoments.find(m=>m.id===selected)||moments[0]
+  const activeSeconds=Math.max(1,Math.round((active.end??((active.time||0)+12))-(active.start??Math.max(0,(active.time||0)-8))))
   const videoFor=m=>findClipFor(media,m)
   const activeHasVod=!!videoFor(active)
   const converting=data.job?.status==='running'&&data.job?.kind==='autoCapture'&&data.job?.id===id
   const otherJob=data.job?.status==='running'&&data.job?.id!==id ? data.job : null
   const otherJobGame=otherJob ? data.games.find(g=>g.id===otherJob.id) : null
   const otherJobName=otherJobGame ? `${names(otherJobGame.player.champion)}${otherJobGame.opponent?' vs '+names(otherJobGame.opponent):''}` : otherJob?.id
+  const jumpToSec=sec=>{
+    const hit=media.find(c=>c.start!=null&&c.start<=sec&&sec<=c.end)
+    if(hit){
+      setAutoPlayClip(true)
+      play(hit.key)
+      setTimeout(()=>{
+        if(videoRef.current){
+          videoRef.current.currentTime=Math.max(0,sec-hit.start)
+          videoRef.current.play?.().catch(()=>{})
+        }
+      },video===hit.key?10:80)
+      mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
+      return true
+    }
+    report(`Timestamp ${clock(sec)} isn't in your current clips — load the full-game MP4 to watch any timestamp.`)
+    return false
+  }
   const selectMoment=m=>{
     select(m.id)
+    const targetSec=m.isAi ? m.time : m.start
     const found=videoFor(m)
     if(found){
       setAutoPlayClip(true)
       play(found.key)
       if(video===found.key&&videoRef.current){
-        videoRef.current.currentTime=Math.max(0,m.start-found.start)
+        videoRef.current.currentTime=Math.max(0,targetSec-found.start)
         videoRef.current.play?.().catch(()=>{})
       }
       mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
+    } else if(m.isAi&&m.time!=null){
+      jumpToSec(m.time)
     } else if(!media.some(c=>c.start==null)){
       play('')
     }
@@ -311,12 +367,17 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     setBusy(true)
     try{await api('timeline?'+focus,{});await reload();await load()}catch(e){report(e.message)}finally{setBusy(false)}
   }
-  const filters=[['all','All moments'],...Object.entries(kinds).map(([k,[title]])=>[k,title+' · '+moments.filter(m=>m.kind===k).length])]
+  const filters=[
+    ['all','All moments · '+allMoments.length],
+    ...Object.entries(kinds)
+      .filter(([k])=>k!=='ai'||aiItems.length>0)
+      .map(([k,[title]])=>[k,title+' · '+allMoments.filter(m=>m.kind===k).length])
+  ]
   return <>
     <div className="pageTitle between">
       <button className="link muted" onClick={()=>go('reviews')}><ArrowLeft size={17}/>Match reviews</button>
       {!demo&&<div className="actions row">
-        {replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Video size={17}/>Load replay ({clock(game.reviewSeconds)})</button>}
+        {replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={17}/>{hasFullGame?'Re-record full game':'Load full game MP4'} ({clock(game.duration)})</button>}
         <button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Add video</button>
         <button className={review.done?'secondary':'primary'} onClick={()=>edit({done:!review.done,notes})}><Check size={17}/>{review.done?'Reviewed':'Mark reviewed'}</button></div>}
     </div>
@@ -338,7 +399,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
           {clip&&!converting?<video key={clip.key} src={desktop.mediaUrl(id,clip.key)} controls autoPlay={autoPlayClip} preload="metadata" playsInline ref={videoRef}
             onLoadedMetadata={e=>{
               if(clip.start!=null&&clip.start<=active.time&&active.time<=clip.end){
-                e.target.currentTime=Math.max(0,active.start-clip.start)
+                e.target.currentTime=Math.max(0,(active.isAi ? active.time : active.start)-clip.start)
               }
               if(autoPlayClip) e.target.play?.().catch(()=>{})
             }}
@@ -366,8 +427,8 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                 'No replay file was found for this match. You can still attach your own video recording below.'}</p>
               {!demo&&replay?.canOpen&&<>
                 <div className="vodActions">
-                  <button className="primary" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={16}/>Load {active.title} ({clock(activeSeconds)})</button>
-                  <button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Load all {game.clips.length} clips ({clock(game.reviewSeconds)})</button>
+                  <button className="primary" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={16}/>Load full game MP4 ({clock(game.duration)})</button>
+                  <button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Highlights only ({clock(game.reviewSeconds)})</button>
                 </div>
                 <div className="vodSub">
                   <button className="link muted" disabled={locked} onClick={()=>showAdd(true)}><Upload size={14}/>Use my own video file instead</button>
@@ -375,8 +436,9 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               </>}
               {!demo&&!replay?.canOpen&&<button className="secondary" disabled={locked} onClick={()=>showAdd(true)}><Upload size={16}/>Add video recording</button>}
             </div></div>}
-          {(clip||media.length>0)&&!converting&&<div className="between mediaTools"><Select label="Video" icon={Film} options={[...(!clip?[['','Select a converted clip ('+media.length+')']]:[]),...media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':clock(m.start)+' – '+clock(m.end)])]} value={video} change={k=>{if(k){setAutoPlayClip(true);play(k)}}}/>
+          {(clip||media.length>0)&&!converting&&<div className="between mediaTools"><Select label="Video" icon={Film} options={[...(!clip?[['','Select a converted clip ('+media.length+')']]:[]),...media.map((m,i)=>[m.key,m.start==null?'Saved highlight '+(i+1)+' · No game clock':(m.fullGame||(m.start<=15&&m.end>=game.duration-30))?`Full game VOD (${clock(m.start)} – ${clock(m.end)})`:clock(m.start)+' – '+clock(m.end)])]} value={video} change={k=>{if(k){setAutoPlayClip(true);play(k)}}}/>
             {clip&&<div className="row">
+              {!hasFullGame&&replay?.canOpen&&!demo&&<button className="link" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={15}/>Load full game MP4</button>}
               <button className="link" onClick={()=>desktop.showClip(id,clip.key).catch(e=>report(e.message))}><FolderOpen size={15}/>Show in folder</button>
               <button className="link" onClick={()=>desktop.saveClip(id,clip.key).then(r=>{if(!r.canceled)report('Clip saved.')}).catch(e=>report(e.message))}><Download size={15}/>Save copy</button></div>}</div>}
           <div className={'momentInfo momentVerdict '+(active.verdict||'mixed')}>
@@ -387,17 +449,17 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                 </span>
                 <h2>{active.title}</h2>
               </div>
-              <b>{clock(active.start)} – {clock(active.end)}</b>
+              {active.isAi ? <b>{active.timeStr}</b> : <b>{clock(active.start)} – {clock(active.end)}</b>}
             </div>
             <p className="verdictLine">
               <strong className={active.verdict==='good'?'green':active.verdict==='bad'?'red':''}>
                 {active.verdict==='good'?'What you did right: ':active.verdict==='bad'?'What you did wrong: ':'What happened: '}
               </strong>
-              {active.detail}
+              {active.isAi ? highlightInlineTimes(active.detail, jumpToSec) : active.detail}
             </p>
             {active.coaching&&<p className="coachingLine">
-              <strong>{active.verdict==='bad'?'What to do instead: ':'Next step: '}</strong>
-              {active.coaching}
+              <strong>{active.isAi?'Fix: ':active.verdict==='bad'?'What to do instead: ':'Next step: '}</strong>
+              {active.isAi ? highlightInlineTimes(active.coaching, jumpToSec) : active.coaching}
             </p>}
             {active.climbNote&&<p className={'climbCallout '+(active.climbTone||'info')}>
               <strong>{active.climbTone==='good'?'▲ Climb progress: ':active.climbTone==='bad'?'▼ Overarching climb trend: ':'◆ Matchup & climb context: '}</strong>
@@ -486,20 +548,10 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>
           </div>
           {review.ai&&<AiVerdicts text={review.ai.text} onJump={sec=>{
-            const hit=media.find(c=>c.start!=null&&c.start<=sec&&sec<=c.end)
-            const nearestMoment=moments.reduce((best,m)=>!best||Math.abs(m.time-sec)<Math.abs(best.time-sec)?m:best,null)
+            const hitAi=aiItems.find(a=>a.time===sec)
+            const nearestMoment=hitAi || moments.reduce((best,m)=>!best||Math.abs(m.time-sec)<Math.abs(best.time-sec)?m:best,null)
             if(nearestMoment) select(nearestMoment.id)
-            if(hit){
-              setAutoPlayClip(true)
-              play(hit.key)
-              setTimeout(()=>{
-                if(videoRef.current){
-                  videoRef.current.currentTime=Math.max(0,sec-hit.start)
-                  videoRef.current.play?.().catch(()=>{})
-                }
-              },80)
-              mediaBox.current?.scrollIntoView({behavior:'smooth',block:'nearest'})
-            }
+            jumpToSec(sec)
           }}/>}
           <p>Get direct coaching on your {p.role==='JUNGLE'?'first clear':'first 3 waves'} and key clips using your full map state, climb trends, and matchup.</p>
           {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
@@ -530,12 +582,12 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
           <div className="panelHead between"><h2>Highlights</h2><Select label="Highlight type" value={filter} change={chooseFilter} options={filters}/></div>
           <div className="timeStats"><Clock3 size={15}/> {clock(game.reviewSeconds)} to review · {Math.round(100*(1-game.reviewSeconds/game.duration))}% shorter</div>
           <div className="eventList">
-            {moments.filter(m=>filter==='all'||m.kind===filter).map(m=>{
+            {allMoments.filter(m=>filter==='all'||m.kind===filter).map(m=>{
               const Icon=(kinds[m.kind]||kinds.opening)[1]
               const v=m.verdict||'mixed'
               return <button key={m.id} className={'event '+m.kind+' v-'+v+(active.id===m.id?' picked':'')} onClick={()=>selectMoment(m)}>
-                <Icon size={16}/><b>{clock(m.time)}</b><span className="eventTitle">{m.title}</span>
-                <em className={'eventTag '+v}>{v==='good'?'Right':v==='bad'?'Wrong':'Even'}</em>
+                <Icon size={16}/><b>{m.isAi?m.timeStr:clock(m.time)}</b><span className="eventTitle">{m.title}</span>
+                <em className={'eventTag '+v}>{m.isAi?(m.isRight?'AI · Right':'AI · Wrong'):(v==='good'?'Right':v==='bad'?'Wrong':'Even')}</em>
                 {videoFor(m)&&<Film size={14}/>}
               </button>
             })}

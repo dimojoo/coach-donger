@@ -1530,6 +1530,13 @@ video,.placeholder{background-color:#01060c;width:100%;aspect-ratio:16/9;display
 /* ================================================================
    STRUCTURED AI REVIEW VERDICT CARDS
    ================================================================ */
+.event.ai{
+  background:linear-gradient(90deg, rgba(200, 155, 60, .1) 0%, rgba(10, 50, 60, .14) 100%);
+  border-color:rgba(200, 155, 60, .35);
+}
+.event.ai svg:first-child{color:var(--gold)}
+.event.ai.v-good svg:first-child{color:var(--teal)}
+.event.ai.v-bad svg:first-child{color:var(--red)}
 .aiVerdictList{display:grid;gap:12px;margin:12px 0 14px}
 .aiCard{
   padding:14px 16px;
