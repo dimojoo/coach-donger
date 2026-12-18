@@ -486,7 +486,13 @@ function registerIpc() {
     } : getAiRuntimeConfig()),
     capture: await replayStatus()
   }))
-  handle('coach:game', ({ id, player }) => gameDetailWithReplay(id, player))
+  handle('coach:game', async ({ id, player }) => {
+    await Promise.race([
+      ensureTimelineState(id),
+      new Promise(r => setTimeout(r, 2000))
+    ]).catch(() => {})
+    return gameDetailWithReplay(id, player)
+  })
 
   handle('coach:pickImportFiles', async () => {
     const result = await dialog.showOpenDialog(mainWindow, {

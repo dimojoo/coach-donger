@@ -2,7 +2,7 @@
   "name": "coach-donger",
   "productName": "Coach Donger",
   "private": true,
-  "version": "1.6.5",
+  "version": "1.6.6",
   "description": "Coach Donger — Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
   "author": "dimojoo",
   "repository": {
