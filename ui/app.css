@@ -325,17 +325,22 @@ nav button.active::after{
 }
 .recPill{
   height:28px;
-  padding:0 11px;
+  padding:0 12px;
+  gap:7px;
   font-family:var(--heading);
   font-size:10.5px;
   font-weight:700;
-  letter-spacing:.1em;
+  letter-spacing:.09em;
+  line-height:1;
   text-transform:uppercase;
+  white-space:nowrap;
+  flex-shrink:0;
   color:var(--gold-light);
   background:rgba(45, 18, 26, .92);
   border:1px solid var(--red);
   box-shadow:0 0 12px rgba(232, 64, 87, .28);
 }
+.recPill svg,.updatePill svg{width:13px;height:13px}
 .recPill i{
   width:7px;
   height:7px;
@@ -351,12 +356,16 @@ nav button.active::after{
 }
 .updatePill{
   height:28px;
-  padding:0 11px;
+  padding:0 12px;
+  gap:7px;
   font-family:var(--heading);
   font-size:10.5px;
   font-weight:700;
   letter-spacing:.09em;
+  line-height:1;
   text-transform:uppercase;
+  white-space:nowrap;
+  flex-shrink:0;
   color:var(--gold-light);
   background:linear-gradient(180deg, #2b2214 0%, #19140d 100%);
   border:1px solid var(--gold);
