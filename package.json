@@ -2,7 +2,7 @@
   "name": "coach-donger",
   "productName": "Coach Donger",
   "private": true,
-  "version": "1.5.6",
+  "version": "1.5.7",
   "description": "Coach Donger — Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
   "author": "dimojoo",
   "repository": {
@@ -20,7 +20,7 @@
     "start": "node build.mjs && electron .",
     "dev": "node build.mjs && electron .",
     "package:portable": "node scripts/package.mjs",
-    "package": "node build.mjs && electron-builder --win nsis --publish never",
+    "package": "node scripts/clean-release.mjs && node build.mjs && electron-builder --win nsis --publish never",
     "test": "node --test"
   },
   "dependencies": {
@@ -86,6 +86,7 @@
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "installerHeaderIcon": "assets/icon.ico",
+      "include": "build/installer.nsh",
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true
     }

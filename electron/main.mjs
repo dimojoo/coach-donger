@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, prot
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createReadStream, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { copyFile, lstat, readFile, stat, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { defaultReplays, openStore, Library } from '../lib/library.mjs'
 import { Watcher } from '../lib/watcher.mjs'
 import { readRofl } from '../lib/rofl.mjs'
@@ -986,6 +986,12 @@ if (!singleLock) {
     if (process.env.COACH_SMOKE_TEST !== '1') {
       liveRecorder.start()
       updater.scheduleAutoCheck()
+      // Clean up legacy updater download caches so old installers never pile up on disk
+      if (app.isPackaged && process.env.LOCALAPPDATA) {
+        for (const stale of ['league-of-legends-coach-updater', 'coachheimer-updater', 'coach-heimer-updater']) {
+          rm(path.join(process.env.LOCALAPPDATA, stale), { recursive: true, force: true }).catch(() => {})
+        }
+      }
     }
     let lastSig = ''
     const pollAndNotify = async () => {
