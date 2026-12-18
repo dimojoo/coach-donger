@@ -1431,7 +1431,9 @@ video,.placeholder{background-color:#01060c;width:100%;aspect-ratio:16/9;display
   border-bottom:1px solid #182535;
 }
 .sbPlayer{
-  height:52px;
+  min-height:54px;
+  padding-top:8px;
+  padding-bottom:8px;
   border-bottom:1px solid #132030;
   border-left:3px solid transparent;
   font-size:12.5px;
@@ -1476,12 +1478,14 @@ video,.placeholder{background-color:#01060c;width:100%;aspect-ratio:16/9;display
 .sbItem{
   width:24px;
   height:24px;
+  flex:none;
+  padding:0;
   display:block;
   border:1px solid #3c2f16;
   background:#060f1b;
   object-fit:cover;
 }
-.sbItem.empty{border-color:#182433;background:rgba(4, 11, 20, .7)}
+.sbItem.sbEmpty{border-color:#182433;background:rgba(4, 11, 20, .7)}
 .sbItem.trinket{margin-left:5px;border-radius:50%;border-color:#463714}
 .sbKda,.sbDmg,.sbNum{display:flex;flex-direction:column;gap:2px}
 .sbKda small,.sbNum small{font-size:10.5px;color:var(--muted)}

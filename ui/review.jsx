@@ -81,11 +81,11 @@ function Scoreboard({game,player,demo,onSelectPlayer}) {
                 {core.map((itemId,idx)=>itemId>0
                   ? <img key={idx} className="sbItem" src={itemUrl(itemId,ddVer)} alt="" loading="lazy"
                       onError={e=>{if(!e.currentTarget.dataset.fb){e.currentTarget.dataset.fb='1';e.currentTarget.src=itemUrl(itemId,DD_FALLBACK)}else{e.currentTarget.style.visibility='hidden'}}}/>
-                  : <span key={idx} className="sbItem empty"/>)}
+                  : <span key={idx} className="sbItem sbEmpty"/>)}
                 {trinket>0
                   ? <img className="sbItem trinket" src={itemUrl(trinket,ddVer)} alt="" loading="lazy"
                       onError={e=>{if(!e.currentTarget.dataset.fb){e.currentTarget.dataset.fb='1';e.currentTarget.src=itemUrl(trinket,DD_FALLBACK)}else{e.currentTarget.style.visibility='hidden'}}}/>
-                  : <span className="sbItem trinket empty"/>}
+                  : <span className="sbItem trinket sbEmpty"/>}
               </span>
               <span className="sbKda">
                 <Score p={r}/>
