@@ -17,6 +17,7 @@ import { openConfig } from '../lib/config.mjs'
 import { resolveLeagueInstallDir, setConfiguredLeaguePaths } from '../lib/league-paths.mjs'
 import { AppUpdater, parseFeedSpec } from '../lib/updater.mjs'
 import { buildOpggVerdicts, OpggService, pairOpggMatch, platformToOpggRegion } from '../lib/opgg.mjs'
+import { buildAiClimbBrief, buildClimbProfile, enrichMomentsWithClimb, evaluateMatchAgainstClimb } from '../lib/climb.mjs'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
 if (app.isPackaged) app.setName('League of Legends Coach')
@@ -221,15 +222,21 @@ const meta = () => ({
   update: updater.state,
   matchCount: Object.keys(db.matches).length
 })
-const overview = () => ({
-  ...library.overview(),
-  ai: publicAiSettings(),
-  opgg: opgg.getProfileSnapshot(),
-  config: cfgStore.config,
-  configPath: cfgStore.configPath,
-  detectedInstallDir: resolveLeagueInstallDir(),
-  ...meta()
-})
+const overview = () => {
+  const base = library.overview()
+  const opggSnapshot = opgg.getProfileSnapshot()
+  const climb = buildClimbProfile({ localGames: base.games, opgg: opggSnapshot })
+  return {
+    ...base,
+    ai: publicAiSettings(),
+    opgg: opggSnapshot,
+    climb,
+    config: cfgStore.config,
+    configPath: cfgStore.configPath,
+    detectedInstallDir: resolveLeagueInstallDir(),
+    ...meta()
+  }
+}
 
 function cleanError(err) {
   if (err instanceof SyntaxError) return 'Invalid JSON.'
@@ -433,9 +440,16 @@ async function gameDetailWithReplay(id, player) {
     player: detail.player,
     duration: detail.duration
   })
+  const climb = buildClimbProfile({ localGames: library.overview().games, opgg: profile })
+  const matchClimb = evaluateMatchAgainstClimb({ detail, pairedMatch, matchup, climb })
+  const moments = enrichMomentsWithClimb({ moments: detail.moments, detail, pairedMatch, matchup, climb })
+  const climbBrief = buildAiClimbBrief({ detail, pairedMatch, matchup, climb, matchClimb })
 
   return {
     ...detail,
+    moments,
+    matchClimb,
+    climbBrief,
     tips: [...extraVerdicts, ...detail.tips].slice(0, 6),
     opgg: (pairedMatch || matchup) ? { match: pairedMatch, matchup, profileUrl: profile?.opggUrl || '' } : null,
     replay: {
@@ -534,7 +548,9 @@ function registerIpc() {
 
   handle('coach:job', async ({ kind, id, player, filePath, offset, key, momentId }) => {
     const playerId = Number(player)
-    const analysis = library.detail(id, playerId)
+    const analysis = kind === 'vision'
+      ? await gameDetailWithReplay(id, playerId)
+      : library.detail(id, playerId)
     if (analysis.demo) throw new Error('Select a real match first.')
     if (!['cut', 'capture', 'autoCapture', 'vision'].includes(kind)) throw new Error('Unknown job.')
     const state = jobs.start({
@@ -714,7 +730,7 @@ function registerIpc() {
 
   handle('coach:prepareWebPack', async ({ id, player, key }) => {
     if (typeof id !== 'string' || !/^[A-Z0-9]+_\d+$/.test(id)) throw new Error('Select a saved match.')
-    const analysis = library.detail(id, Number(player) || undefined)
+    const analysis = await gameDetailWithReplay(id, Number(player) || undefined)
     if (analysis.demo) throw new Error('Select a real match first.')
     const mediaList = library.mediaFor(id)
     const cutFiles = new Set(db.cuts[id]?.map(c => c.file))
@@ -727,6 +743,7 @@ function registerIpc() {
       sources,
       player: analysis.player,
       moments: analysis.moments,
+      climbContext: analysis.climbBrief || '',
       folder: path.join(root, 'web-packs'),
       matchId: id
     })

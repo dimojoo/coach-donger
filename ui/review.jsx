@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Coins,Copy,Download,ExternalLink,Film,Flag,Focus,FolderOpen,Image,Lightbulb,Play,Plus,RefreshCw,Save,Scale,Settings2,Skull,Sparkles,Swords,Target,Upload,Users,Video} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,Focus,FolderOpen,Image,Lightbulb,Play,Plus,RefreshCw,Save,Scale,Settings2,Skull,Sparkles,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video} from 'lucide-react'
 import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,avatarStyle} from './common'
 
 const kinds={opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
@@ -87,7 +87,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   },[revision,row?.mediaCount,jobStatus])
   if(error)return <div className="empty"><p>{error}</p><button className="secondary" onClick={()=>go('reviews')}>Back to matches</button></div>
   if(!game)return <div className="empty"><Spinner/> Preparing highlights…</div>
-  const {player:p,stats,moments,review,media,demo,replay,opgg}=game
+  const {player:p,stats,moments,review,media,demo,replay,opgg,matchClimb}=game
   const clip=media.find(m=>m.key===video)
   const active=moments.find(m=>m.id===selected)||moments[0]
   const activeSeconds=Math.max(1,Math.round(active.end-active.start))
@@ -211,12 +211,39 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               <strong>{active.verdict==='bad'?'What to do instead: ':'Next step: '}</strong>
               {active.coaching}
             </p>}
+            {active.climbNote&&<p className={'climbCallout '+(active.climbTone||'info')}>
+              <strong>{active.climbTone==='good'?'▲ Climb progress: ':active.climbTone==='bad'?'▼ Overarching climb trend: ':'◆ Matchup & climb context: '}</strong>
+              {active.climbNote}
+            </p>}
             {clip&&!activeHasVod&&<div className="between">
               <small>{converting?data.job.message:'This moment hasn’t been converted to video yet.'}</small>
               {replay?.canOpen&&!converting&&<button className="link" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={14}/>Convert {active.title} to MP4 ({clock(activeSeconds)})</button>}
             </div>}
           </div>
         </section>
+        {matchClimb&&<section className="panel coach climbMatchPanel">
+          <div className="between" style={{flexWrap:'wrap',gap:8}}>
+            <h2><Compass size={19}/>This match vs. your climb trends</h2>
+            <div className="row">
+              <span className={'verdictBadge '+(matchClimb.verdict==='good'?'good':matchClimb.verdict==='bad'?'bad':'')}>{matchClimb.badge}</span>
+              {matchClimb.currentRank&&matchClimb.currentRank!=='Unranked'&&<small>{matchClimb.currentRank} → <strong>{matchClimb.targetRank}</strong></small>}
+            </div>
+          </div>
+          <p className="climbMatchHeadline">{matchClimb.headline}</p>
+          {matchClimb.items.map(item=>{
+            const cls=item.status==='improved'?'good':item.status==='worse'?'bad':''
+            const Icon=item.status==='improved'?TrendingUp:item.status==='worse'?TrendingDown:Target
+            const tag=item.status==='improved'?'Improved vs trend':item.status==='worse'?'Recurring habit':'Matchup intel'
+            return <div key={item.label} className={'tip verdictCard '+cls}>
+              <div className="verdictHead">
+                <span className={'verdictBadge '+cls}><Icon size={11}/>&nbsp;{tag}</span>
+                <h3>{item.label}</h3>
+              </div>
+              <p>{item.detail}</p>
+            </div>
+          })}
+          {matchClimb.nextQueueGoal&&<div className="nextQueueBar"><strong>Climb check before next queue:</strong> {matchClimb.nextQueueGoal}</div>}
+        </section>}
         <section className="panel coach"><div className="between"><h2><Lightbulb size={19}/>Coaching breakdown</h2><small>What went right &amp; wrong</small></div>
           {game.tips.map(t=>{
             const v=t.verdict||'note'
@@ -271,7 +298,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>
           </div>
           {review.ai&&<div className="tip"><small>{review.ai.model} · {review.ai.frames} frames</small><p className="notes">{review.ai.text}</p></div>}
-          <p>Sample up to 12 frames from {clip?.start!=null?'the generated clips':'the selected highlight'}. Run in-app via Ollama, a signed-in subscription CLI, or an API key—or copy a contact sheet to paste into any web chat subscription.</p>
+          <p>Sample up to 12 frames from {clip?.start!=null?'the generated clips':'the selected highlight'} and evaluate them alongside your <strong>overarching OP.GG &amp; Lolalytics climb trends, recent improvements/regressions, and lane matchup context</strong>.</p>
           {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
           <div className="row actions">
             <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>Review {clip?.start!=null?'clips':'highlight'}</button>

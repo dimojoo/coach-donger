@@ -22,7 +22,7 @@ function Header({data,page,go,modal,winState,winAct}) {
         <span className="brandCrest"><img src="/assets/icon.png" width="32" height="32" alt=""/></span>
         <span className="brandText"><b>LEAGUE OF LEGENDS</b><small>COACH</small></span>
       </button>
-      <nav aria-label="Primary navigation">{[['home',LayoutGrid,'Overview'],['reviews',Clapperboard,'Match Reviews'],['trends',ChartNoAxesCombined,'Trends']].map(([k,Icon,title])=>
+      <nav aria-label="Primary navigation">{[['home',LayoutGrid,'Overview'],['reviews',Clapperboard,'Match Reviews'],['trends',ChartNoAxesCombined,'Climb & Trends']].map(([k,Icon,title])=>
         <button key={k} className={k===page?'active':''} onClick={()=>go(k)}><Icon size={15}/><span>{title}</span></button>)}</nav>
       <div className="headerRight">
         {data&&<div className="account">

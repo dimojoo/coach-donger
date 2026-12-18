@@ -1,36 +1,132 @@
 import React, {useState} from 'react'
-import {Activity, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlay, Clapperboard, Crosshair, Funnel, Gamepad2, History, Plus, Radio, RefreshCw, Target, TrendingUp, Trophy, ChartNoAxesColumnIncreasing, FileVideo, Timer, Swords} from 'lucide-react'
+import {Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlay, Compass, Crosshair, ExternalLink, FileVideo, Flame, Funnel, Minus, Plus, RefreshCw, ShieldAlert, Swords, Target, TrendingDown, TrendingUp, Trophy} from 'lucide-react'
 import {Select,Spinner,Avatar,Score,desktop,roleName,fmt,names,avatarStyle,date,clock,ratio} from './common'
 
-function Summary({stats,games,open,opgg,modal}) {
-  const main=stats.champions[0]
+function Summary({stats,games,open,opgg,climb,modal}) {
+  const main=stats.champions[0] || opgg?.champions?.[0]
+  const rj=climb?.rankJourney
   return <section className="summary panel">
     <div className="art" style={avatarStyle(main?.champion)}></div>
     <div className="summaryText">
       <div className="between" style={{flexWrap:'wrap',gap:10}}>
-        <div className="eyebrow"><Activity size={15}/>Performance</div>
+        <div className="eyebrow"><Activity size={15}/>Ranked Climb &amp; Performance</div>
         {opgg ? <div className="opggBanner">
           <Trophy size={14}/>
           <b>{opgg.rankLabel}</b>
+          {rj?.peakRank&&rj.peakRank!==opgg.rankLabel&&<span className="peakTag">Peak: {rj.peakRank}</span>}
           {opgg.winRate!=null&&<span>{opgg.wins}W {opgg.losses}L ({opgg.winRate}%)</span>}
           {opgg.ladderTopPct!=null&&<small>Top {opgg.ladderTopPct}% {opgg.region}</small>}
           {opgg.opggUrl&&<a href={opgg.opggUrl} target="_blank" rel="noreferrer">OP.GG ↗</a>}
-          {opgg.lolalyticsUrl&&<a href={opgg.lolalyticsUrl} target="_blank" rel="noreferrer">Lolalytics ↗</a>}
-        </div> : <button className="link" onClick={()=>modal('sync')}><Trophy size={14}/>Connect OP.GG rank &amp; stats</button>}
+          {opgg.lolalyticsUrl&&<a href={opgg.lolalyticsUrl} target="_blank" rel="noreferrer">Lolalytics {rj?.targetTier?.label||''} ↗</a>}
+        </div> : <button className="link" onClick={()=>modal('sync')}><Trophy size={14}/>Connect OP.GG rank &amp; climb stats</button>}
       </div>
       <div className="metrics">
-        {[[fmt(stats.winRate,'%'),'Local win rate'],[ratio(stats),'KDA'],[fmt(stats.csPerMin),'CS / min'],[fmt(stats.kp,'%'),'Kill participation']].map(([value,name])=>
+        {[
+          [fmt(opgg?.winRate ?? stats.winRate,'%'), opgg?.winRate!=null?'Season win rate':'Local win rate'],
+          [stats.games?ratio(stats):(main?.kda??'–'), stats.games?'VOD KDA':'Main KDA'],
+          [fmt(stats.csPerMin ?? main?.csPerMin),'CS / min'],
+          [fmt(stats.kp ?? main?.kp,'%'),'Kill participation']
+        ].map(([value,name])=>
           <div key={name}><strong>{value}</strong><small>{name}</small></div>)}
       </div>
-      <div className="run">
-        <b><span className="green">{stats.wins}W</span> <span className="red">{stats.losses}L</span></b>
-        <div className="streak">{games.slice(0,10).reverse().map(g=>
-          <button key={g.id} title={names(g.player.champion)+' · '+date(g.playedAt)+' · '+clock(g.duration)}
-            onClick={()=>open(g)} className={g.player.win?'won':'lost'}>{g.player.win==null?'–':g.player.win?'W':'L'}</button>)}</div>
-        {games.length>10 && <small>Latest 10</small>}
+      <div className="run" style={{flexWrap:'wrap',rowGap:10}}>
+        {!!games.length&&<>
+          <b><span className="green">{stats.wins}W</span> <span className="red">{stats.losses}L</span></b>
+          <div className="streak">{games.slice(0,10).reverse().map(g=>
+            <button key={g.id} title={names(g.player.champion)+' · '+date(g.playedAt)+' · '+clock(g.duration)}
+              onClick={()=>open(g)} className={g.player.win?'won':'lost'}>{g.player.win==null?'–':g.player.win?'W':'L'}</button>)}</div>
+          {games.length>10 && <small>Latest 10 VODs</small>}
+        </>}
+        {rj?.seasonSteps?.length>1&&<div className="seasonTrail" aria-label="Multi-season rank progression">
+          {rj.seasonSteps.map((s,i)=><React.Fragment key={s.key}>
+            {i>0&&<span className="trailArrow">→</span>}
+            <span className={'trailStep'+(s.current?' current':'')}><small>{s.label}</small> <b>{s.rankLabel}</b></span>
+          </React.Fragment>)}
+        </div>}
       </div>
     </div>
-    {main&&<div className="most"><span></span>Most played <b>{names(main.champion)}</b></div>}
+    {main&&<div className="most"><span></span>Most played <b>{names(main.champion)}</b>{main.games>1?` (${main.games}g)`:''}</div>}
+  </section>
+}
+
+function ClimbRoadmap({climb,opgg,open,modal,compact=false}) {
+  if(!climb?.hasData) return null
+  const {archetype,deltas,climbPlan,rankJourney:rj}=climb
+  const bench=rj?.benchmark
+  return <section className="panel climbPanel">
+    <div className="climbHeader between">
+      <div>
+        <div className="eyebrow"><Compass size={15}/>Overarching Rank Climb Roadmap {rj?.targetTier?.targetRank?`· Next Goal: ${rj.targetTier.targetRank}`:''}</div>
+        <h2>{archetype?.title || 'Performance Over Time'}</h2>
+        {archetype?.summary&&<p>{archetype.summary}</p>}
+      </div>
+      <div className="row" style={{flexWrap:'wrap'}}>
+        {bench?.lolalyticsUrl&&<a className="secondary linkBtn" href={bench.lolalyticsUrl} target="_blank" rel="noreferrer">Lolalytics {bench.targetLabel} <ExternalLink size={13}/></a>}
+        <button className="secondary" onClick={()=>modal('sync')}><RefreshCw size={14}/>{opgg?'Sync OP.GG':'Connect OP.GG'}</button>
+      </div>
+    </div>
+
+    {deltas?.length>0&&<div className="deltaSection">
+      <div className="between deltaTitleRow">
+        <h3>Performance Over Time — What Improved vs. What Got Worse</h3>
+        <small>{climb.improved.length} improved · {climb.regressed.length} regressed · {climb.steady.length} steady</small>
+      </div>
+      <div className="deltaGrid">
+        {deltas.map(d=>{
+          const Icon=d.direction==='improved'?TrendingUp:d.direction==='worse'?TrendingDown:Minus
+          const tag=d.direction==='improved'?'Improved':d.direction==='worse'?'Gone worse':'Steady'
+          return <div key={d.key} className={'deltaCard '+d.direction}>
+            <div className="between">
+              <span className="deltaLabel">{d.label}</span>
+              <span className={'verdictBadge '+(d.direction==='improved'?'good':d.direction==='worse'?'bad':'')}>
+                <Icon size={11}/>&nbsp;{tag} ({d.deltaLabel})
+              </span>
+            </div>
+            <div className="deltaValues">
+              <span className="baseVal">{d.baselineLabel}</span>
+              <ArrowRight size={13}/>
+              <strong className={d.direction==='improved'?'green':d.direction==='worse'?'red':''}>{d.recentLabel}</strong>
+            </div>
+            <small>{d.summary}</small>
+          </div>
+        })}
+      </div>
+    </div>}
+
+    {climbPlan?.length>0&&<div className="planSection">
+      <div className="between deltaTitleRow">
+        <h3>Top {climbPlan.length} Priorities to Climb to {rj?.targetTier?.targetRank || 'Next Tier'}</h3>
+        <small>Factored into every VOD review &amp; AI breakdown</small>
+      </div>
+      <div className={'planGrid'+(compact?' compact':'')}>
+        {climbPlan.map(item=><div key={item.priority} className={'planCard '+(item.status||'bad')}>
+          <div className="verdictHead">
+            <span className="stepNum">#{item.priority}</span>
+            <span className={'verdictBadge '+(item.status==='good'?'good':item.status==='bad'?'bad':'')}>{item.tag}</span>
+          </div>
+          <h3>{item.title}</h3>
+          <div className="planMetric">{item.metric}</div>
+          <p>{item.body}</p>
+          {item.vodLink&&<button className="link" onClick={()=>open({id:item.vodLink.id},item.vodLink.kind)}>
+            {item.vodLink.label} <ArrowUpRight size={14}/>
+          </button>}
+        </div>)}
+      </div>
+    </div>}
+
+    {!compact&&bench&&<div className="benchBar">
+      <div className="verdictHead">
+        <Flame size={15} className="goldIcon"/>
+        <b>{names(bench.champion)} {bench.targetLabel} Benchmark (OP.GG &amp; Lolalytics):</b>
+        {bench.winRate!=null&&<span className="verdictBadge">{bench.winRate}% Meta WR</span>}
+        {bench.kda!=null&&<span className="verdictBadge">{bench.kda} Avg KDA</span>}
+        {bench.coreItems?.length>0&&<small>Core: <strong>{bench.coreItems.join(' → ')}</strong>{bench.coreWinRate?` (${bench.coreWinRate}% WR)`:''}</small>}
+      </div>
+      <div className="benchCounters">
+        {bench.bestMatchups?.length>0&&<small><strong className="green">Best matchups:</strong> {bench.bestMatchups.map(c=>`${names(c.champion)} (${c.winRate}%)`).join(' · ')}</small>}
+        {bench.toughCounters?.length>0&&<small><strong className="red">Hardest counters (ban / respect):</strong> {bench.toughCounters.map(c=>`${names(c.champion)} (${c.winRate}%)`).join(' · ')}</small>}
+      </div>
+    </div>}
   </section>
 }
 
@@ -70,7 +166,19 @@ function HistoryList({games,open,all,page,go}) {
   </section>
 }
 
-function Focus({games,open}) {
+function Focus({games,climb,open}) {
+  const topPlan=climb?.climbPlan?.[0]
+  if(topPlan){
+    return <section className="panel focus">
+      <div className="focusHead"><span className="target"><Crosshair size={19}/></span><h2>#1 Climb focus</h2></div>
+      <div className="verdictHead" style={{marginTop:14}}>
+        <span className={'verdictBadge '+(topPlan.status==='good'?'good':'bad')}>{topPlan.tag}</span>
+        <h3 style={{margin:0}}>{topPlan.title}</h3>
+      </div>
+      <p style={{marginTop:8}}>{topPlan.body}</p>
+      {topPlan.vodLink && <button className="link" onClick={()=>open({id:topPlan.vodLink.id},topPlan.vodLink.kind)}>{topPlan.vodLink.label}<ArrowUpRight size={16}/></button>}
+    </section>
+  }
   const timed=games.filter(g=>g.hasTimeline)
   const early=timed.filter(g=>g.stats.earlyDeaths>0)
   const csRows=games.filter(g=>g.stats.csPerMin!=null && g.player.role!=='UTILITY' && g.player.role!=='SUPPORT')
@@ -96,28 +204,66 @@ function Focus({games,open}) {
   </section>
 }
 
-function Chart({games,open,initial='csPerMin'}) {
+function Chart({games,timelineGames,climb,open,initial='csPerMin'}) {
   const [key,setKey]=useState(initial)
-  const options=[['csPerMin','CS / min'],['kp','Kill participation'],['damagePerMin','Damage / min'],['visionPerMin','Vision / min'],['earlyDeaths','Early deaths']]
-  const rows=games.slice(0,20).reverse().filter(g=>g.stats[key]!=null)
-  const ys = rows.map(g=>g.stats[key])
-  const min=Math.max(0,Math.min(...ys)-.5),max=Math.max(...ys)+.5
+  const options=[
+    ['csPerMin','CS / min'],
+    ['deaths','Deaths / game'],
+    ['opScore','OP.GG Score'],
+    ['kp','Kill participation'],
+    ['damagePerMin','Damage / min'],
+    ['visionPerMin','Vision / min'],
+    ['earlyDeaths','Pre-10m deaths']
+  ]
+  const sourceRows = (timelineGames?.length ? timelineGames : games.map(g=>({
+    key:g.id, localId:g.id, playedAt:g.playedAt, champion:g.player.champion, win:g.player.win,
+    deaths:g.player.deaths, ...g.stats
+  })))
+  const rows=sourceRows.slice(0,24).reverse().filter(g=>g[key]!=null)
+  const ys = rows.map(g=>g[key])
+  const targetMap={
+    csPerMin:climb?.baseline?.targets?.csPerMin,
+    deaths:climb?.baseline?.targets?.deaths,
+    kp:climb?.baseline?.targets?.kp,
+    opScore:6.0
+  }
+  const goalVal=targetMap[key]
+  const allVals=goalVal!=null?[...ys,goalVal]:ys
+  const min=ys.length?Math.max(0,Math.min(...allVals)-.5):0
+  const max=ys.length?Math.max(...allVals)+.5:1
   const w=312, h=94
-  const points=ys.map((v,i)=>({x:8+(w-16)*i/Math.max(1,ys.length-1),y:h-(h-5)*(v-min)/(max-min)}))
+  const span=Math.max(0.1, max-min)
+  const yFor=v=>h-(h-8)*(v-min)/span
+  const points=ys.map((v,i)=>({x:8+(w-16)*i/Math.max(1,ys.length-1),y:yFor(v)}))
   const line=points.map(({x,y},i)=>(i?'L':'M')+x+' '+y).join(' ')
-  const avg=ys.reduce((s,y)=>s+y,0)/ys.length
+  const avg=ys.length?ys.reduce((s,y)=>s+y,0)/ys.length:0
+  const goalY=goalVal!=null?yFor(goalVal):null
+  const unit=key==='kp'?'%':key==='opScore'?'/10':''
   return <section className="panel chart">
     <div className="between"><h2>Trends</h2><Select label="Metric" value={key} change={setKey} options={options}/></div>
-    {rows.length?<><div className="mean">{Number(avg.toFixed(2))}{key==='kp'?'%':''} <small>avg. over {ys.length} games</small></div>
+    {rows.length?<><div className="between" style={{alignItems:'baseline'}}>
+        <div className="mean">{Number(avg.toFixed(2))}{unit} <small>avg. over {ys.length} games</small></div>
+        {goalVal!=null&&<small className="goalHint">Target: {key==='deaths'?'≤':''}{goalVal}{unit}</small>}
+      </div>
       <svg className="plot" viewBox="0 0 312 104" role="img" aria-label="Recent match trend">
-        <defs><linearGradient id={'fill'+initial} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#0ac8b9" stopOpacity=".28"/><stop offset="1" stopColor="#0ac8b9" stopOpacity=".01"/></linearGradient></defs>
+        <defs><linearGradient id={'fill'+initial+key} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#0ac8b9" stopOpacity=".28"/><stop offset="1" stopColor="#0ac8b9" stopOpacity=".01"/></linearGradient></defs>
         {[10,51,92].map(y=><path key={y} d={'M0 '+y+'h312'} stroke="#1e2d3d" strokeDasharray="3 4"/>)}
-        <path d={line+' L'+points.at(-1).x+' 102 L8 102Z'} fill={'url(#fill'+initial+')'}/>
+        {goalY!=null&&<path d={`M0 ${goalY}h312`} stroke="#c89b3c" strokeWidth="1.1" strokeDasharray="4 3" opacity="0.75"/>}
+        <path d={line+' L'+points.at(-1).x+' 102 L8 102Z'} fill={'url(#fill'+initial+key+')'}/>
         <path d={line} stroke="var(--teal)" strokeWidth="2.2" fill="none" strokeLinejoin="round"/>
-        {points.map(({x,y},i)=><circle key={i} cx={x} cy={y} r="4" fill="#091428" stroke="var(--gold)" strokeWidth="1.8"
-          onClick={()=>open(rows[i])}><title>{names(rows[i].player.champion)} · {date(rows[i].playedAt)} · {ys[i]}</title></circle>)}
+        {points.map(({x,y},i)=>{
+          const r=rows[i]
+          const clickable=!!r.localId
+          return <circle key={r.key||i} cx={x} cy={y} r={clickable?4.2:3.3}
+            fill={r.win===false?'#2d121a':'#091428'}
+            stroke={clickable?'var(--gold)':'var(--teal)'} strokeWidth={clickable?1.9:1.4}
+            style={{cursor:clickable?'pointer':'default'}}
+            onClick={()=>{if(clickable)open({id:r.localId})}}>
+            <title>{`${names(r.champion)} · ${r.win===true?'Win':r.win===false?'Loss':'Match'} · ${date(r.playedAt)} · ${ys[i]}${unit}${r.averageTier?' · '+r.averageTier:''}${clickable?' (Click to open VOD)':' (OP.GG synced)'}`}</title>
+          </circle>
+        })}
       </svg>
-      <div className="between"><small>{date(rows[0].playedAt)}</small><small>{date(rows.at(-1).playedAt)}</small></div>
+      <div className="between"><small>{date(rows[0].playedAt)}</small><small>{rows.some(r=>!r.localId)?'Gold dots = local VOD · Teal = OP.GG':date(rows.at(-1).playedAt)}</small></div>
     </>:<p>Waiting for match data.</p>}
   </section>
 }
@@ -125,10 +271,23 @@ function Chart({games,open,initial='csPerMin'}) {
 function Champions({stats,title='Champion performance',subtitle=''}) {
   return <section className="panel champions">
     <div className="between"><h2>{title}</h2>{subtitle&&<small>{subtitle}</small>}</div>
-    {stats.champions.map(c=><div key={c.champion} className="champRow">
-      <Avatar id={c.champion.replace(/[\s'.]/g,'')} size={35}/><div><b>{names(c.champion)}</b><small>{c.games} {c.games===1?'game':'games'}</small></div>
-      <div className="bar"><div style={{width:(c.winRate||0)+'%'}}/></div><b>{fmt(c.winRate,'%')}</b><b>{c.kda!=null?c.kda+' KDA':ratio(c)+' KDA'}</b>
-    </div>)}
+    {stats.champions.map(c=>{
+      const recDiff=c.recent&&c.games>=10?Number((c.recent.winRate-c.winRate).toFixed(1)):null
+      const subParts=[`${c.games} ${c.games===1?'game':'games'}`]
+      if(c.csPerMin!=null) subParts.push(`${c.csPerMin} CS/m`)
+      if(c.csAt10!=null) subParts.push(`${c.csAt10} @10m`)
+      if(c.soloKillsPerGame!=null&&c.soloKillsPerGame>=1) subParts.push(`${c.soloKillsPerGame} soloK/g`)
+      return <div key={c.champion} className="champRow">
+        <Avatar id={c.champion.replace(/[\s'.]/g,'')} size={35}/>
+        <div>
+          <b>{names(c.champion)}</b>
+          <small>{subParts.join(' · ')}{recDiff!=null&&Math.abs(recDiff)>=4&&<span className={recDiff>0?' green':' red'}> ({recDiff>0?'+':''}{recDiff}% recent)</span>}</small>
+        </div>
+        <div className="bar"><div style={{width:(c.winRate||0)+'%'}}/></div>
+        <b>{fmt(c.winRate,'%')}</b>
+        <b>{c.kda!=null?c.kda+' KDA':ratio(c)+' KDA'}</b>
+      </div>
+    })}
   </section>
 }
 
@@ -142,45 +301,52 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
   const windows={all:own,recent:own.slice(0,data.settings.keep),year:own.filter(g=>new Date(g.playedAt).getFullYear()===year)}
   const games=windows[range]
   const stats=data[range]
+  const climb=data.climb
+  const hasAnyData=games.length>0 || !!climb?.timelineGames?.length
   const pending=games.filter(g=>!g.reviewed)
   const reviewed=games.length-pending.length
   const library=data.games.filter(g=>[g.id,g.player.champion,names(g.player.champion),g.opponent,roleName[g.player.role]].join(' ').toLowerCase().includes(keyword.trim().toLowerCase()))
   return <>
     <div className="pageTitle between">
-      <div className="row"><h1>{reviewing?'Match reviews':trends?'Performance trends':'Overview'}</h1>
-      {!reviewing&&<Select className="period" label="Game range" options={[['all','All games ('+own.length+')'],['recent','Last '+data.settings.keep+' games'],['year',year+' season']]} value={range} change={setRange}/>}</div>
+      <div className="row"><h1>{reviewing?'Match reviews':trends?'Rank climb & trends':'Overview'}</h1>
+      {!reviewing&&!!own.length&&<Select className="period" label="Game range" options={[['all','All VODs ('+own.length+')'],['recent','Last '+data.settings.keep+' VODs'],['year',year+' season']]} value={range} change={setRange}/>}</div>
       <div className="row actions"><button className="primary" onClick={refresh} disabled={checking}><RefreshCw size={16} className={checking?'spin':''}/>{checking?'Scanning…':'Scan League'}</button>
       <button className="secondary" onClick={()=>modal('import')}><Plus size={18}/>Import file</button></div>
     </div>
-    {!reviewing&&!!games.length&&<Summary stats={stats} games={games} open={open} opgg={data.opgg} modal={modal}/>}
-    {reviewing&&<div className="row libraryControls"><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Search champion, opponent, role or match ID"/><button className="secondary" onClick={()=>modal('sync')}>Sync Riot history</button></div>}
-    {!reviewing&&!games.length&&(!data.watch?.checked || checking ? <section className="panel empty"><Spinner/><h2>Scanning League of Legends files…</h2>
+    {!reviewing&&hasAnyData&&<Summary stats={stats} games={games} open={open} opgg={data.opgg} climb={climb} modal={modal}/>}
+    {!reviewing&&climb?.hasData&&(climb.deltas?.length>0||climb.climbPlan?.length>0)&&<ClimbRoadmap climb={climb} opgg={data.opgg} open={open} modal={modal} compact={!trends}/>}
+    {reviewing&&<div className="row libraryControls"><input value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="Search champion, opponent, role or match ID"/><button className="secondary" onClick={()=>modal('sync')}>Sync OP.GG &amp; Riot history</button></div>}
+    {!reviewing&&!hasAnyData&&(!data.watch?.checked || checking ? <section className="panel empty"><Spinner/><h2>Scanning League of Legends files…</h2>
       <p>Reading replays from Documents\League of Legends\Replays and checking the League client.</p></section> :
       <section className="panel empty"><h2>{data.games.length?'No confirmed games in this range':'No League games found yet'}</h2>
-      <p>{data.games.length?'Open a match and confirm your player, or choose a different date range.':'League of Legends Coach automatically checks Documents\\League of Legends\\Replays and your open League client. If your replays live in another folder, choose that folder below.'}</p>
+      <p>{data.games.length?'Open a match and confirm your player, or choose a different date range.':'League of Legends Coach automatically checks Documents\\League of Legends\\Replays, your open League client, and your OP.GG Ranked history.'}</p>
       <div className="row actions">
         {data.games.length?<button className="primary" onClick={()=>go('reviews')}>Match reviews<ArrowRight size={16}/></button>:
           <><button className="primary" onClick={refresh}><RefreshCw size={16}/>Scan League again</button>
+            <button className="secondary" onClick={()=>modal('sync')}><Trophy size={16}/>Connect OP.GG Riot ID</button>
             <button className="secondary" onClick={()=>desktop.pickReplayFolder().then(r=>{if(!r.canceled)refresh()})}>Choose Replays folder</button>
             <button className="link" onClick={()=>open({id:'DEMO_2026'})}>Sample match<ArrowRight size={16}/></button></>}
       </div></section>)}
-    {trends&&!!games.length?<div className="dashboard trends">
-      <Champions stats={stats} title="Local replay pool" subtitle={games.length+' saved'}/>
-      {data.opgg?.champions?.length>0&&<Champions stats={{champions:data.opgg.champions}} title="OP.GG season pool" subtitle={data.opgg.rankLabel}/>}
-      <Chart games={games} open={open}/><Chart games={games} open={open} initial="kp"/><Chart games={games} open={open} initial="damagePerMin"/>
+    {trends&&hasAnyData?<div className="dashboard trends">
+      {!!games.length&&<Champions stats={stats} title="Local VOD pool" subtitle={games.length+' saved'}/>}
+      {data.opgg?.champions?.length>0&&<Champions stats={{champions:data.opgg.champions}} title="OP.GG ranked season pool" subtitle={data.opgg.rankLabel}/>}
+      <Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open} initial="opScore"/>
+      <Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open} initial="deaths"/>
+      <Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open} initial="csPerMin"/>
+      <Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open} initial="kp"/>
       <button className="secondary" onClick={()=>modal('sync')}>Refresh OP.GG &amp; Riot history</button>
     </div>:<div className={'dashboard '+(reviewing?'full':'')}>
       <HistoryList games={reviewing?library:games.length?games:data.games} open={open} all={reviewing} page={page} go={go}/>
       {!reviewing && <aside>
         <section className="panel progress">
-          <div className="between"><h2>Review progress</h2><span className="fraction">{reviewed} / {games.length}</span></div>
+          <div className="between"><h2>VOD review progress</h2><span className="fraction">{reviewed} / {games.length}</span></div>
           <div className="segments">{games.map(g=><span key={g.id} className={g.reviewed?'complete':''}/>)}</div>
           <button className="primary wide" onClick={()=>pending.length?open(pending[0]):go('reviews')}><CirclePlay size={18}/>{pending.length?(reviewed?'Continue review':'Start review'):'See match reviews'}<ArrowRight size={17}/></button>
         </section>
-        {!!games.length&&<><Focus games={games} open={open}/><Chart games={games} open={open}/></>}
+        {hasAnyData&&<><Focus games={games} climb={climb} open={open}/><Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open}/></>}
         {data.opgg?.champions?.length>0&&<Champions stats={{champions:data.opgg.champions.slice(0,5)}} title="OP.GG season pool" subtitle={data.opgg.rankLabel}/>}
       </aside>}
     </div>}
-    <p className="caption">Based on saved and synced matches. Replay dates use the file date when game history is unavailable.</p>
+    <p className="caption">Combines local .rofl / live MP4 VOD timelines with OP.GG &amp; Lolalytics ranked benchmarks.</p>
   </>
 }

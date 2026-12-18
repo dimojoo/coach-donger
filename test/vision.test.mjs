@@ -324,6 +324,7 @@ test('prepareReviewPack creates a contact sheet and panel-mapped web chat prompt
     sources: [{ file: 'clip.mp4', start: 60, end: 120 }],
     moments: [{ kind: 'death', time: 90 }],
     player: { champion: 'Ahri', role: 'MIDDLE' },
+    climbContext: 'Player rank trajectory: Platinum III · Climb target: Emerald+.',
     folder: dir,
     matchId: 'NA1_555'
   }, io)
@@ -332,4 +333,5 @@ test('prepareReviewPack creates a contact sheet and panel-mapped web chat prompt
   assert.ok(pack.sheetPath.endsWith('NA1_555-review-sheet.jpg'))
   assert.match(pack.prompt, /Panel 1:/)
   assert.match(pack.prompt, /2x2 contact sheet/)
+  assert.match(pack.prompt, /Platinum III/)
 })
