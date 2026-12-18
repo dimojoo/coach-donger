@@ -7,6 +7,7 @@ const roleRank={TOP:0,JUNGLE:1,MIDDLE:2,BOTTOM:3,UTILITY:4,SUPPORT:4}
 const DD_FALLBACK='16.24.1'
 const itemUrl=(id,ver)=>`https://ddragon.leagueoflegends.com/cdn/${ver}/img/item/${id}.png`
 const fmtK=n=>n==null?'—':n>=1000?(n/1000).toFixed(1)+'k':String(Math.round(n))
+const isNonRiftQueue=q=>/\baram\b|kiwi|\barena\b|\bbrawl\b/i.test(String(q||''))
 
 function Scoreboard({game,player,ownPlayerId,demo,onSelectPlayer}) {
   const parts=Array.isArray(game.participants)?game.participants:[]
@@ -14,6 +15,7 @@ function Scoreboard({game,player,ownPlayerId,demo,onSelectPlayer}) {
   const ddVer=/^\d+\.\d+$/.test(game.patch||'') ? `${game.patch}.1` : DD_FALLBACK
   const durationMin=Math.max(1,(game.duration||1800)/60)
   const maxDmg=Math.max(1,...parts.map(x=>x.damage||0))
+  const nonRift=isNonRiftQueue(game.queue)
   const sortTeam=list=>[...list].sort((a,b)=>(roleRank[a.role]??9)-(roleRank[b.role]??9)||a.id-b.id)
   const blue=sortTeam(parts.filter(x=>x.team===100))
   const red=sortTeam(parts.filter(x=>x.team===200))
@@ -75,7 +77,7 @@ function Scoreboard({game,player,ownPlayerId,demo,onSelectPlayer}) {
                 </span>
                 <span className="sbIdent">
                   <b>{names(r.champion)} {isMe&&<span className="sbYou">YOU</span>}{isViewing&&!isMe&&<span className="sbYou">POV</span>}</b>
-                  <small>{roleName[r.role] || 'Flex'}{r.name?` · ${r.name.split('#')[0]}`:''}</small>
+                  <small>{roleName[r.role] || (nonRift ? (formatQueue(game.queue) || 'ARAM') : 'Flex')}{r.name?` · ${r.name.split('#')[0]}`:''}</small>
                 </span>
               </span>
               <span className="sbItems">
@@ -291,7 +293,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   async function load(player,reset=true) {
     const g=await api('game?'+query+(player?'&player='+player:''))
     setGame(g)
-    let targetId=reset?(g.moments.find(m=>m.kind===kind)?.id || g.moments[0].id):selected
+    let targetId=reset?(g.moments.find(m=>m.kind===kind)?.id || g.moments[0]?.id || null):selected
     if(reset&&!kind&&g.media.length){
       const firstWithVod=g.moments.find(m=>findClipFor(g.media,m))
       if(firstWithVod) targetId=firstWithVod.id
@@ -303,7 +305,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
       lastSavedNotesRef.current=initialNotes
       setNoteStatus(initialNotes?'saved':'idle')
     }
-    const targetMoment=g.moments.find(m=>m.id===targetId)||g.moments[0]
+    const targetMoment=g.moments.find(m=>m.id===targetId)||g.moments[0]||null
     const matchingClip=findClipFor(g.media,targetMoment)
     if(matchingClip) play(matchingClip.key)
     else if(g.media.some(c=>c.start==null)) play(g.media.find(c=>c.start==null).key)
@@ -341,12 +343,26 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   if(error)return <div className="empty"><p>{error}</p><button className="secondary" onClick={()=>go('reviews')}>Back to matches</button></div>
   if(!game)return <div className="empty"><Spinner/> Preparing highlights…</div>
   const {player:p,stats,moments,review,media,demo,replay,opgg,matchClimb}=game
+  const nonRift=isNonRiftQueue(game.queue)
   const aiItems=parseAiVerdicts(review.ai?.text).filter(item=>!item.note && item.time!=null)
   const allMoments=[...moments,...aiItems].sort((a,b)=>(a.time??0)-(b.time??0))
   const visibleMoments=allMoments.filter(m=>filter==='all'||m.kind===filter)
   const clip=media.find(m=>m.key===video)
   const hasFullGame=media.some(c=>c.fullGame || (c.start!=null && c.start<=15 && c.end>=game.duration-30))
-  const active=allMoments.find(m=>m.id===selected)||moments[0]
+  const fallbackMoment={
+    id:'match-summary',
+    kind:'fight',
+    time:0,
+    start:0,
+    end:game.duration||0,
+    verdict:p.win?'good':p.win===false?'mixed':'mixed',
+    verdictLabel:game.hasTimeline?'Clean Match':'Match Summary',
+    title:`${names(p.champion)} ${formatQueue(game.queue)||'Match'} Overview`,
+    detail:game.hasTimeline
+      ? 'No major early or fight mistakes stood out on the event timeline — load the VOD or check the Coaching breakdown below.'
+      : 'No event timeline is attached to this match yet — fetch the Riot timeline or load the full-game VOD to review timestamps.'
+  }
+  const active=allMoments.find(m=>m.id===selected)||allMoments[0]||fallbackMoment
   const activeIdx=visibleMoments.findIndex(m=>m.id===active?.id)
   const activeSeconds=Math.max(1,Math.round((active.end??((active.time||0)+12))-(active.start??Math.max(0,(active.time||0)-8))))
   const videoFor=m=>findClipFor(media,m)
@@ -493,7 +509,11 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   const filters=[
     ['all','All moments · '+allMoments.length],
     ...Object.entries(kinds)
-      .filter(([k])=>k!=='ai'||aiItems.length>0)
+      .filter(([k])=>{
+        if(k==='ai') return aiItems.length>0
+        if(nonRift&&(k==='opening'||k==='farm')) return false
+        return allMoments.some(m=>m.kind===k)
+      })
       .map(([k,[title]])=>[k,title+' · '+allMoments.filter(m=>m.kind===k).length])
   ]
   const showVideoSelect=media.length>1||(!clip&&media.length>0)
@@ -519,10 +539,14 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
           {!demo&&row?.player?.id&&p.id!==row.player.id&&<button className="chip active" onClick={()=>load(row.player.id)}>Back to my POV ({names(row.player.champion)})</button>}
           {!demo&&!row?.confirmed&&<button className="chip active" onClick={()=>edit({focus:true})}>Confirm as my player</button>}
         </div>
-        <small>{roleName[p.role] || 'League'} · {date(game.playedAt)} · {clock(game.duration)} · Patch {game.patch}{formatQueue(game.queue)?' · '+formatQueue(game.queue):''}</small>
+        <small>{[roleName[p.role], formatQueue(game.queue) || 'League', date(game.playedAt), clock(game.duration), game.patch ? 'Patch ' + game.patch : ''].filter(Boolean).join(' · ')}</small>
       </div>
-      <div className="matchStats"><span><Score p={p}/><small>K / D / A</small></span><span>{fmt(stats.csPerMin)}<small>CS / min</small></span>
-        <span>{fmt(stats.kp,'%')}<small>Kill part.</small></span><span>{fmt(p.vision)}<small>Vision</small></span></div>
+      <div className="matchStats">
+        <span><Score p={p}/><small>K / D / A</small></span>
+        <span>{nonRift ? fmt(stats.damagePerMin) : fmt(stats.csPerMin)}<small>{nonRift ? 'DMG / min' : 'CS / min'}</small></span>
+        <span>{fmt(stats.kp,'%')}<small>Kill part.</small></span>
+        {!nonRift && <span>{fmt(p.vision)}<small>Vision</small></span>}
+      </div>
     </div>
     <div className="reviewLayout">
       <div>
@@ -564,7 +588,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               {!demo&&replay?.canOpen&&<>
                 <div className="vodActions">
                   <button className="primary" disabled={locked} onClick={()=>start('autoCapture',{fullGame:true})}><Video size={16}/>Load full game MP4 ({clock(game.duration)})</button>
-                  <button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Highlights only ({clock(game.reviewSeconds)})</button>
+                  {moments.length>0&&game.reviewSeconds>0&&<button className="secondary" disabled={locked} onClick={()=>start('autoCapture')}><Film size={16}/>Highlights only ({clock(game.reviewSeconds)})</button>}
                 </div>
                 <div className="vodSub">
                   <button className="link muted" disabled={locked} onClick={()=>showAdd(true)}><Upload size={14}/>Use my own video file instead</button>
@@ -635,7 +659,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               <strong>{active.climbTone==='good'?'▲ Climb progress: ':active.climbTone==='bad'?'▼ Overarching climb trend: ':'◆ Matchup & climb context: '}</strong>
               {active.climbNote}
             </p>}
-            {clip&&!activeHasVod&&<div className="between">
+            {clip&&!activeHasVod&&moments.some(m=>m.id===active.id)&&<div className="between">
               <small>{converting?data.job.message:'This moment hasn’t been converted to video yet.'}</small>
               {replay?.canOpen&&!converting&&<button className="link" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={14}/>Convert {active.title} to MP4 ({clock(activeSeconds)})</button>}
             </div>}
@@ -651,7 +675,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               <Lightbulb size={15}/><span>Breakdown &amp; Climb</span>
             </button>
             <button type="button" role="tab" aria-selected={consoleTab==='matchup'} className={'consoleTab'+(consoleTab==='matchup'?' active':'')} onClick={()=>setConsoleTab('matchup')}>
-              <Target size={15}/><span>Matchup &amp; Build</span>
+              <Target size={15}/><span>{nonRift?'Build & Impact':'Matchup & Build'}</span>
             </button>
           </div>
 
@@ -670,7 +694,9 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                 if(nearestMoment) select(nearestMoment.id)
                 jumpToSec(sec)
               }}/>}
-              <p>Get direct coaching on your {p.role==='JUNGLE'?'first clear':'first 3 waves'} and key timestamps using your full map state, climb trends, and matchup.</p>
+              <p>{nonRift
+                ? 'Get direct timestamped coaching on your teamfight positioning, engage timing, target selection, and reset decisions from your match VOD.'
+                : 'Get direct timestamped coaching on your highest-impact fights, deaths, and macro/lane decisions using your full map state, climb trends, and matchup.'}</p>
               {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
               <div className="row actions">
                 <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>{review.ai?'Re-run AI review':`Review ${clip?.start!=null?'match VOD':'highlight'}`}</button>
@@ -748,7 +774,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                 <div className="verdictHead">
                   {opgg.match.opScore!=null&&<span className={'verdictBadge '+(opgg.match.opRank<=3?'good':opgg.match.opRank>=8?'bad':'')}>OP Score {opgg.match.opScore}/10{opgg.match.opRank?` · #${opgg.match.opRank} in lobby`:''}</span>}
                   {opgg.match.averageTier&&<span className="verdictBadge">{opgg.match.averageTier} Avg</span>}
-                  {opgg.match.controlWards!=null&&<span className={'verdictBadge '+(opgg.match.controlWards===0?'bad':'good')}>{opgg.match.controlWards} Control {opgg.match.controlWards===1?'Ward':'Wards'}</span>}
+                  {!nonRift&&opgg.match.controlWards!=null&&<span className={'verdictBadge '+(opgg.match.controlWards===0?'bad':'good')}>{opgg.match.controlWards} Control {opgg.match.controlWards===1?'Ward':'Wards'}</span>}
                 </div>
                 {opgg.match.items?.length>0&&<p><strong>Your build:</strong> {opgg.match.items.join(' · ')}</p>}
                 {(opgg.match.peakMinute!=null||opgg.match.objectives?.towers!=null)&&<small>
@@ -780,7 +806,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                     onError={e=>{if(!e.currentTarget.dataset.fb){e.currentTarget.dataset.fb='1';e.currentTarget.src=itemUrl(itemId,DD_FALLBACK)}else{e.currentTarget.style.visibility='hidden'}}}/>)}
                 </div>
               </div>}
-              {!opgg?.match&&!opgg?.matchup&&<p>Connect your Riot ID via OP.GG to unlock lane counter-play tips, meta core item win rates, and lobby OP Scores.</p>}
+              {!opgg?.match&&!opgg?.matchup&&<p>{nonRift?'Connect your Riot ID via OP.GG to unlock lobby OP Scores and build summaries.':'Connect your Riot ID via OP.GG to unlock lane counter-play tips, meta core item win rates, and lobby OP Scores.'}</p>}
             </>}
           </div>
         </section>
@@ -789,6 +815,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
         <section className="panel timeline">
           <div className="panelHead between"><h2>Highlights</h2><Select label="Highlight type" value={filter} change={chooseFilter} options={filters}/></div>
           <div className="eventList">
+            {!visibleMoments.length&&<p className="muted" style={{padding:'12px 14px',margin:0}}>No timestamped moments recorded for this filter.</p>}
             {visibleMoments.map(m=>{
               const Icon=(kinds[m.kind]||kinds.opening)[1]
               const v=m.verdict||'mixed'

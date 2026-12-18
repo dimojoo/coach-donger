@@ -377,4 +377,21 @@ test('humanizeAiText removes frame and telemetry jargon and prompt instructs hum
   const sentPrompt = calls.at(-1).body.messages[0].content
   assert.match(sentPrompt, /HUMAN COACHING VOICE \(STRICT\)/)
   assert.match(sentPrompt, /NEVER mention "Frame 04", "Frames 04–06"/)
+  assert.doesNotMatch(sentPrompt, /FIRST 3 WAVES PRIORITY/)
+})
+
+test('ARAM AI prompt forbids Summoners Rift wave/ward jargon and focuses on teamfight positioning and resets', async t => {
+  const calls = mockOllama(t)
+  const io = mockMedia(300)
+  await reviewVision({
+    sources: [{ file: 'aram.mp4', start: 0, end: 300 }],
+    moments: [{ kind: 'fight', time: 140 }],
+    queue: 'ARAM: Mayhem',
+    player: { champion: 'Riven', role: '' },
+    climbContext: 'Should be ignored on ARAM'
+  }, io)
+  const aramPrompt = calls.at(-1).body.messages[0].content
+  assert.match(aramPrompt, /MODE CONTEXT \(STRICT\): This is ARAM: Mayhem, NOT Summoner's Rift/)
+  assert.doesNotMatch(aramPrompt, /WAVE STATE & LOW-LEVEL LANING MICRO/)
+  assert.doesNotMatch(aramPrompt, /Should be ignored on ARAM/)
 })

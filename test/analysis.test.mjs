@@ -52,7 +52,8 @@ test('imports Match-v5, converts game and event clocks, and drops repeated kill 
   assert.equal(stats.goldPerMin, 320)
   assert.ok(moments.some(m => m.title === 'Execution'))
   assert.ok(moments.some(m => m.kind === 'farm'))
-  assert.deepEqual(clips[1], { start: 570, end: 608, momentIds: [moments[1].id, moments[2].id] })
+  assert.ok(!moments.some(m => m.kind === 'opening'))
+  assert.deepEqual(clips[0], { start: 570, end: 608, momentIds: [moments[0].id, moments[1].id] })
   const older = structuredClone(raw)
   delete older.info.gameEndTimestamp
   older.info.gameVersion = '11.19.0'
@@ -95,8 +96,9 @@ test('groups nearby deaths but keeps simultaneous fights in different places dis
   const fights = result.moments.filter(m => m.kind === 'fight')
   assert.deepEqual(fights.map(m => m.time), [391, 394])
   assert.deepEqual(fights.map(m => m.end), [411, 413])
-  assert.equal(result.clips.length, 3)
-  assert.equal(result.reviewSeconds, 387)
+  assert.ok(!result.moments.some(m => m.kind === 'opening'))
+  assert.equal(result.clips.length, 1)
+  assert.equal(result.reviewSeconds, 42)
   const separated = analyze({ ...demo, events: [events[0], events[3]] }, 1)
   assert.ok(!separated.moments.some(m => m.kind === 'fight'))
   const late = analyze({ ...demo, events: [events[0], { ...events[2], time: 406 }] }, 1)
@@ -133,6 +135,57 @@ test('opening, personal moments and inferred teamfights share clipped review win
   assert.equal(short.reviewSeconds, 60)
   assert.equal(short.moments[1].start, 0)
   assert.equal(short.moments[2].end, 60)
+})
+
+test('ARAM and ARAM: Mayhem matches never emit First 3 Waves, Wave 1-2 spikes, CS/min deficits, or warding tips', () => {
+  const aramRaw = {
+    metadata: { matchId: 'NA1_5700662966' },
+    info: {
+      gameVersion: '16.24.1',
+      queueId: 2400,
+      gameMode: 'KIWI',
+      gameDuration: 1180,
+      gameStartTimestamp: 1775220000000,
+      gameEndTimestamp: 1775221180000,
+      participants: [
+        { participantId: 1, teamId: 100, championName: 'Riven', riotIdGameName: 'Player', riotIdTagline: 'NA1', puuid: 'p1', teamPosition: '', win: true, kills: 12, deaths: 8, assists: 19, totalMinionsKilled: 34, neutralMinionsKilled: 0, totalDamageDealtToChampions: 38000, goldEarned: 14200, visionScore: 0 },
+        { participantId: 2, teamId: 100, championName: 'Jinx', teamPosition: '', win: true, kills: 9, deaths: 6, assists: 22, totalDamageDealtToChampions: 31000 },
+        { participantId: 3, teamId: 100, championName: 'Lux', teamPosition: '', win: true, kills: 7, deaths: 7, assists: 25, totalDamageDealtToChampions: 28000 },
+        { participantId: 4, teamId: 100, championName: 'Braum', teamPosition: '', win: true, kills: 2, deaths: 9, assists: 28, totalDamageDealtToChampions: 14000 },
+        { participantId: 5, teamId: 100, championName: 'Ziggs', teamPosition: '', win: true, kills: 8, deaths: 5, assists: 21, totalDamageDealtToChampions: 34000 },
+        { participantId: 6, teamId: 200, championName: 'Kayle', teamPosition: '', win: false, kills: 10, deaths: 8, assists: 14, totalDamageDealtToChampions: 29000 },
+        { participantId: 7, teamId: 200, championName: 'Ashe', teamPosition: '', win: false, kills: 6, deaths: 9, assists: 18, totalDamageDealtToChampions: 24000 },
+        { participantId: 8, teamId: 200, championName: 'Nautilus', teamPosition: '', win: false, kills: 4, deaths: 10, assists: 19, totalDamageDealtToChampions: 15000 },
+        { participantId: 9, teamId: 200, championName: 'Viktor', teamPosition: '', win: false, kills: 9, deaths: 6, assists: 15, totalDamageDealtToChampions: 33000 },
+        { participantId: 10, teamId: 200, championName: 'Sona', teamPosition: '', win: false, kills: 6, deaths: 5, assists: 22, totalDamageDealtToChampions: 16000 }
+      ]
+    }
+  }
+  const aramTimeline = {
+    metadata: { matchId: 'NA1_5700662966' },
+    info: {
+      frames: [
+        { timestamp: 60000, participantFrames: { '1': { participantId: 1, level: 3, totalGold: 1400, minionsKilled: 2, position: { x: 4500, y: 4500 } }, '6': { participantId: 6, level: 3, totalGold: 1400, minionsKilled: 3, position: { x: 5100, y: 5100 } } }, events: [] },
+        { timestamp: 120000, participantFrames: { '1': { participantId: 1, level: 4, totalGold: 1800, minionsKilled: 5, position: { x: 5200, y: 5200 } }, '6': { participantId: 6, level: 4, totalGold: 2100, minionsKilled: 6, position: { x: 5400, y: 5400 } } }, events: [
+          { type: 'CHAMPION_KILL', timestamp: 68000, killerId: 6, victimId: 1, assistingParticipantIds: [7, 8], position: { x: 5200, y: 5200 } }
+        ] },
+        { timestamp: 180000, participantFrames: { '1': { participantId: 1, level: 5, totalGold: 2400, minionsKilled: 8, position: { x: 5800, y: 5800 } }, '6': { participantId: 6, level: 5, totalGold: 2600, minionsKilled: 9, position: { x: 6000, y: 6000 } } }, events: [
+          { type: 'CHAMPION_KILL', timestamp: 165000, killerId: 1, victimId: 6, assistingParticipantIds: [2, 3, 4], position: { x: 6100, y: 6100 } },
+          { type: 'CHAMPION_KILL', timestamp: 169000, killerId: 1, victimId: 8, assistingParticipantIds: [2, 4, 5], position: { x: 6200, y: 6200 } }
+        ] },
+        { timestamp: 240000, participantFrames: { '1': { participantId: 1, level: 6, totalGold: 3300, minionsKilled: 12, position: { x: 6400, y: 6400 } }, '6': { participantId: 6, level: 6, totalGold: 2900, minionsKilled: 11, position: { x: 6600, y: 6600 } } }, events: [] }
+      ]
+    }
+  }
+
+  const aramMatch = normalizeMatch(aramRaw, aramTimeline)
+  assert.equal(aramMatch.queue, 'ARAM: Mayhem')
+  const res = analyze(aramMatch, 1)
+
+  assert.ok(!res.moments.some(m => m.kind === 'opening'))
+  assert.ok(!res.moments.some(m => m.kind === 'farm'))
+  const serialized = JSON.stringify({ moments: res.moments, tips: res.tips })
+  assert.doesNotMatch(serialized, /First 3 Waves|Wave 1[–-]2|Lv2 Spike|side wave|side-lane|Control Ward|vision score|CS\/min|Baron|Dragon/i)
 })
 
 test('season counts each game once and weights rates by playtime and participation by team kills', () => {

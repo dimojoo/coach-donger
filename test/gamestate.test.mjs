@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildFullGameStateBrief, mapZone, normalizeTimelineState, snapshotGameStateAt } from '../lib/gamestate.mjs'
+import { analyzeFirstThreeWaves, buildFullGameStateBrief, mapZone, normalizeTimelineState, snapshotGameStateAt } from '../lib/gamestate.mjs'
 
 test('mapZone classifies Summoner Rift coordinates into accurate map zones', () => {
   assert.equal(mapZone(1200, 1200), 'Blue Base')
@@ -70,4 +70,43 @@ test('normalizeTimelineState and buildFullGameStateBrief produce omniscient 10-p
   assert.match(brief, /Briar\(JGL\).*\[NEARBY\]/)
   assert.match(brief, /Voidgrub/)
   assert.doesNotMatch(brief, /SecretPlayer|AllyJgl|EnemyTop|EnemyJgl/)
+})
+
+test('analyzeFirstThreeWaves skips ARAM/non-Rift modes and omits boilerplate opening cards on quiet SR lanes', () => {
+  const frames = [
+    { timestamp: 60000, players: { 1: { lv: 1, g: 500, cg: 0, cs: 0, xp: 0, x: 2400, y: 12800 }, 6: { lv: 1, g: 500, cg: 0, cs: 0, xp: 0, x: 2700, y: 12650 } } },
+    { timestamp: 120000, players: { 1: { lv: 2, g: 640, cg: 140, cs: 7, xp: 340, x: 2450, y: 12820 }, 6: { lv: 2, g: 650, cg: 150, cs: 7, xp: 345, x: 2680, y: 12680 } } },
+    { timestamp: 180000, players: { 1: { lv: 3, g: 820, cg: 320, cs: 15, xp: 710, x: 2480, y: 12810 }, 6: { lv: 3, g: 830, cg: 330, cs: 16, xp: 730, x: 2650, y: 12700 } } },
+    { timestamp: 240000, players: { 1: { lv: 4, g: 1050, cg: 550, cs: 23, xp: 1150, x: 2460, y: 12800 }, 6: { lv: 4, g: 1060, cg: 560, cs: 24, xp: 1170, x: 2660, y: 12690 } } }
+  ].map(f => ({ t: f.timestamp / 1000, players: f.players }))
+
+  const participants = [
+    { id: 1, champion: 'Riven', team: 100, role: 'TOP' },
+    { id: 6, champion: 'Kayle', team: 200, role: 'TOP' }
+  ]
+
+  // 1. ARAM match with early death at 1:08 -> must return null and omit SR map zones
+  const aramMatch = {
+    id: 'NA1_5700662966',
+    queue: 'ARAM: Mayhem',
+    duration: 1200,
+    participants: participants.map(p => ({ ...p, role: '' })),
+    events: [{ time: 68, killer: 6, victim: 1, assists: [], x: 5200, y: 5200 }],
+    timelineState: { frames, objectives: [] }
+  }
+  assert.equal(analyzeFirstThreeWaves(aramMatch, 1), null)
+  const aramBrief = buildFullGameStateBrief(aramMatch, 1, [68])
+  assert.match(aramBrief, /ARAM: Mayhem State/)
+  assert.doesNotMatch(aramBrief, /Top Lane|Mid Lane|Bot Lane|Jungle|River|Drakes|Grubs/)
+
+  // 2. Even, quiet Summoner's Rift lane with 0 kills/deaths -> returns null instead of hardcoded First 3 Waves card
+  const quietSr = {
+    id: 'NA1_1001',
+    queue: 'Ranked Solo/Duo',
+    duration: 1800,
+    participants,
+    events: [],
+    timelineState: { frames, objectives: [] }
+  }
+  assert.equal(analyzeFirstThreeWaves(quietSr, 1), null)
 })

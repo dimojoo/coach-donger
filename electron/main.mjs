@@ -434,12 +434,13 @@ async function gameDetailWithReplay(id, player) {
   const compatible = !installedPatch || !detail.patch || installedPatch === detail.patch
   const canOpen = compatible && (!!roflPath || detail.source === 'client')
 
-  const opponent = detail.participants.find(
+  const nonRift = /\baram\b|kiwi|\barena\b|\bbrawl\b/i.test(String(detail.queue || ''))
+  const opponent = nonRift ? '' : (detail.participants.find(
     p => p.team !== detail.player.team && p.role && p.role === detail.player.role
-  )?.champion || ''
+  )?.champion || '')
 
   let matchup = null
-  if (process.env.COACH_SMOKE_TEST !== '1') {
+  if (!nonRift && process.env.COACH_SMOKE_TEST !== '1') {
     matchup = await Promise.race([
       opgg.getMatchup({ champion: detail.player.champion, opponent, role: detail.player.role }),
       new Promise(resolve => setTimeout(() => resolve(null), 4000))
@@ -451,7 +452,8 @@ async function gameDetailWithReplay(id, player) {
     pairedMatch,
     matchup,
     player: detail.player,
-    duration: detail.duration
+    duration: detail.duration,
+    queue: detail.queue
   })
   const climb = buildClimbProfile({ localGames: library.overview().games, opgg: profile })
   const matchClimb = evaluateMatchAgainstClimb({ detail, pairedMatch, matchup, climb })
@@ -822,6 +824,7 @@ function registerIpc() {
       sources,
       player: analysis.player,
       moments: analysis.moments,
+      queue: match?.queue || analysis.queue || '',
       climbContext: analysis.climbBrief || '',
       gameState: match ? times => buildFullGameStateBrief(match, analysis.player.id, times) : '',
       folder: path.join(root, 'web-packs'),
