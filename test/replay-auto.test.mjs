@@ -7,6 +7,7 @@ import path from 'node:path'
 import {
   applyBackgroundReplayCfg,
   autoRecordHighlights,
+  ensureLeagueClientReady,
   ensureReplayApiEnabled,
   openReplayForMatch,
   readInstalledPatch,
@@ -138,4 +139,38 @@ test('autoRecordHighlights launches in background windowed mode, tucks window, r
   assert.equal(closed, true)
   assert.equal(restored, true)
   assert.ok(stages.some(s => /Opening replay/.test(s)))
+})
+
+test('ensureLeagueClientReady auto-launches League when offline and waits until signed-in ready', async () => {
+  const stages = []
+  let clientLaunched = 0
+  let connectAttempts = 0
+
+  const client = await ensureLeagueClientReady({
+    installDir: 'C:/Riot Games/League of Legends',
+    onStage: s => stages.push(s),
+    pollMs: 20,
+    timeoutMs: 2000,
+    deps: {
+      launchLeagueClient: () => { clientLaunched++; return true },
+      connectClient: async () => {
+        connectAttempts++
+        if (connectAttempts < 3) {
+          throw Object.assign(new Error('offline'), { code: 'OFFLINE' })
+        }
+        return {
+          ready: async () => {
+            if (connectAttempts === 3) throw new Error('booting')
+            return 'None'
+          },
+          launchReplay: async () => {}
+        }
+      }
+    }
+  })
+
+  assert.ok(client)
+  assert.equal(clientLaunched, 1)
+  assert.ok(connectAttempts >= 4)
+  assert.ok(stages.some(s => /Launching League of Legends client automatically/i.test(s)))
 })

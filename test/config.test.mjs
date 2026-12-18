@@ -5,11 +5,28 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { normalizeConfig, openConfig } from '../lib/config.mjs'
-import { detectLeagueInstallDir, parseProductSettingsYaml, resolveLeagueInstallDir, setConfiguredLeaguePaths } from '../lib/league-paths.mjs'
+import {
+  detectLeagueInstallDir,
+  parseProductSettingsYaml,
+  parseRiotClientInstalls,
+  resolveLeagueInstallDir,
+  setConfiguredLeaguePaths
+} from '../lib/league-paths.mjs'
 
 test('parseProductSettingsYaml extracts League install path on any drive', () => {
   const sample = 'locale_data:\n  default_locale: en_US\nproduct_install_full_path: "D:/Games/Riot Games/League of Legends"\n'
   assert.equal(parseProductSettingsYaml(sample), 'D:/Games/Riot Games/League of Legends')
+})
+
+test('parseRiotClientInstalls matches associated_client or rc_live for auto-launching League', () => {
+  const json = JSON.stringify({
+    associated_client: {
+      'D:/Games/League of Legends/': 'D:/Games/Riot Client/RiotClientServices.exe'
+    },
+    rc_live: 'C:/Riot Games/Riot Client/RiotClientServices.exe'
+  })
+  assert.equal(parseRiotClientInstalls(json, 'D:/Games/League of Legends'), 'D:/Games/Riot Client/RiotClientServices.exe')
+  assert.equal(parseRiotClientInstalls(json, 'E:/Other'), 'C:/Riot Games/Riot Client/RiotClientServices.exe')
 })
 
 test('detectLeagueInstallDir reads Riot metadata YAML from ProgramData', async t => {

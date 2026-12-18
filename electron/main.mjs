@@ -517,7 +517,8 @@ function registerIpc() {
       offset: Number(offset || 0)
     })
     if (kind === 'autoCapture') {
-      jobs.done.finally(() => {
+      jobs.done.finally(async () => {
+        await watcher.poll().catch(() => {})
         notifyWindow()
       })
     }
