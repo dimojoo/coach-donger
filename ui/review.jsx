@@ -417,11 +417,11 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
         {!demo&&<section className="panel coach">
           <div className="between"><h2><Sparkles size={19}/>AI review</h2>
             <div className="row">
-              <button className="link" onClick={()=>modal('settings')} title="Configure AI provider, subscription CLI or API key"><Settings2 size={15}/>{tools?.vision?`${data.ai?.catalog?.[tools.vision.provider]?.short || 'Ollama'} · ${tools.vision.model}`:'Provider & login'}</button>
+              <button className="link" onClick={()=>modal('settings')} title={tools?.vision?`AI model: ${tools.vision.model}`:'Configure AI model'}><Settings2 size={15}/>Model</button>
               <button className="icon" onClick={checkTools} title="Refresh AI status"><RefreshCw size={16}/></button>
             </div>
           </div>
-          {review.ai&&<div className="tip"><small>{review.ai.model} · {review.ai.frames} frames</small><p className="notes">{review.ai.text}</p></div>}
+          {review.ai&&<div className="tip"><p className="notes">{review.ai.text}</p></div>}
           <p>Get direct coaching on your {p.role==='JUNGLE'?'first clear':'first 3 waves'} and key clips using your full map state, climb trends, and matchup.</p>
           {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
           <div className="row actions">
