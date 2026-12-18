@@ -380,18 +380,26 @@ test('humanizeAiText removes frame and telemetry jargon and prompt instructs hum
   assert.doesNotMatch(sentPrompt, /FIRST 3 WAVES PRIORITY/)
 })
 
-test('ARAM AI prompt forbids Summoners Rift wave/ward jargon and focuses on teamfight positioning and resets', async t => {
+test('ARAM AI prompt uses casual brawl recap persona ([HIGHLIGHT], [LIMIT TEST], [RESET]) and drops ranked climb lectures', async t => {
   const calls = mockOllama(t)
   const io = mockMedia(300)
   await reviewVision({
     sources: [{ file: 'aram.mp4', start: 0, end: 300 }],
-    moments: [{ kind: 'fight', time: 140 }],
+    moments: [
+      { kind: 'death', time: 60 },
+      { kind: 'fight', time: 140, involved: true, killCount: 7 },
+      { kind: 'fight', time: 210, involved: true, killCount: 3 }
+    ],
     queue: 'ARAM: Mayhem',
     player: { champion: 'Riven', role: '' },
     climbContext: 'Should be ignored on ARAM'
   }, io)
   const aramPrompt = calls.at(-1).body.messages[0].content
-  assert.match(aramPrompt, /MODE CONTEXT \(STRICT\): This is ARAM: Mayhem, NOT Summoner's Rift/)
+  assert.match(aramPrompt, /NOT a sweaty Ranked climb lecture/)
+  assert.match(aramPrompt, /\[HIGHLIGHT\]/)
+  assert.match(aramPrompt, /\[LIMIT TEST\]/)
+  assert.match(aramPrompt, /\[RESET\]/)
+  assert.match(aramPrompt, /ARAM: Mayhem augments/)
   assert.doesNotMatch(aramPrompt, /WAVE STATE & LOW-LEVEL LANING MICRO/)
   assert.doesNotMatch(aramPrompt, /Should be ignored on ARAM/)
 })

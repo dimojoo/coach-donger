@@ -153,41 +153,55 @@ function humanizeAiReviewText(raw) {
 function parseAiVerdicts(text) {
   const blocks = humanizeAiReviewText(text).split(/\n\s*\n+/).map(b => b.trim()).filter(Boolean)
   return blocks.map((block, i) => {
-    const m = /^(?:\*\*)?(\d{1,2}:\d{2})(?:\*\*)?\s+\[(RIGHT|WRONG)\]\s*([\s\S]+)$/i.exec(block)
+    const m = /^(?:\*\*)?(\d{1,2}:\d{2})(?:\*\*)?\s+\[(RIGHT|WRONG|HIGHLIGHT|OUTPLAY|LIMIT\s*TEST|SPICY|RESET)\]\s*([\s\S]+)$/i.exec(block)
     if (!m) {
       return { id: `ai-${i}`, kind: 'ai', isAi: true, note: true, time: null, timeStr: '', verdict: 'mixed', title: 'AI Note', body: block, fix: '' }
     }
     const timeStr = m[1]
     const timeSec = parseClockSec(timeStr)
-    const isRight = m[2].toUpperCase() === 'RIGHT'
+    const rawTag = m[2].toUpperCase().replace(/\s+/g, ' ').trim()
+    const isCasualTag = !['RIGHT', 'WRONG'].includes(rawTag)
+    const isRight = rawTag === 'RIGHT' || rawTag === 'HIGHLIGHT' || rawTag === 'OUTPLAY'
+    const isNeutral = rawTag === 'RESET'
+    const badgeLabel = rawTag === 'RIGHT' ? 'Right'
+      : rawTag === 'WRONG' ? 'Wrong'
+      : rawTag === 'HIGHLIGHT' || rawTag === 'OUTPLAY' ? 'Highlight'
+      : rawTag === 'RESET' ? 'Reset'
+      : 'Limit Test'
     let rest = m[3].trim()
     let title = ''
     const colonIdx = rest.indexOf(':')
-    if (colonIdx > 0 && colonIdx <= 90 && !/^(?:Fix|http)/i.test(rest.slice(0, colonIdx))) {
+    if (colonIdx > 0 && colonIdx <= 90 && !/^(?:Fix|Try|Tip|http)/i.test(rest.slice(0, colonIdx))) {
       title = rest.slice(0, colonIdx).replace(/^\*\*|\*\*$/g, '').trim()
       rest = rest.slice(colonIdx + 1).trim()
     }
     let body = rest
     let fix = ''
-    const fixMatch = /\s+(?:\*\*)?Fix:(?:\*\*)?\s+([\s\S]+)$/i.exec(rest)
+    let fixLabel = isCasualTag ? 'Try' : 'Fix'
+    const fixMatch = /\s+(?:\*\*)?(Fix|Try|Tip):(?:\*\*)?\s+([\s\S]+)$/i.exec(rest)
     if (fixMatch) {
+      fixLabel = /^fix$/i.test(fixMatch[1]) ? (isCasualTag ? 'Try' : 'Fix') : fixMatch[1][0].toUpperCase() + fixMatch[1].slice(1).toLowerCase()
       body = rest.slice(0, fixMatch.index).trim()
-      fix = fixMatch[1].trim()
+      fix = fixMatch[2].trim()
     }
     const t = timeSec ?? 0
+    const verdict = isRight ? 'good' : isNeutral ? 'mixed' : 'bad'
     return {
       id: `ai-${i}`,
       kind: 'ai',
       isAi: true,
+      isCasualTag,
       note: false,
       time: timeSec,
       start: Math.max(0, t - 8),
       end: t + 12,
       timeStr,
       isRight,
-      verdict: isRight ? 'good' : 'bad',
-      verdictLabel: isRight ? 'AI · Right' : 'AI · Wrong',
-      title: title || (isRight ? 'AI: Good play' : 'AI: Mistake'),
+      badgeLabel,
+      fixLabel,
+      verdict,
+      verdictLabel: `AI · ${badgeLabel}`,
+      title: title || (isRight ? (isCasualTag ? 'Clutch Play' : 'AI: Good play') : isNeutral ? 'Gold Reset Check' : (isCasualTag ? 'Limit Test' : 'AI: Mistake')),
       detail: body,
       coaching: fix,
       body,
@@ -206,17 +220,18 @@ function AiVerdicts({ text, onJump }) {
           <p className="aiBody">{highlightInlineTimes(item.body, onJump)}</p>
         </div>
       }
-      return <div key={i} className={'aiCard ' + (item.isRight ? 'good' : 'bad')}>
+      const tone = item.verdict === 'good' ? 'good' : item.verdict === 'bad' ? 'bad' : ''
+      return <div key={i} className={'aiCard ' + (tone || 'note')}>
         <div className="aiCardHead">
           <button type="button" className="aiTimePill" onClick={() => item.time != null && onJump?.(item.time)} title={`Jump video to ${item.timeStr}`}>
             <Play size={11}/>{item.timeStr}
           </button>
-          <span className={'verdictBadge ' + (item.isRight ? 'good' : 'bad')}>{item.isRight ? 'Right' : 'Wrong'}</span>
+          <span className={'verdictBadge ' + tone}>{item.badgeLabel}</span>
           {item.title && <h3>{item.title}</h3>}
         </div>
         {item.body && <p className="aiBody">{highlightInlineTimes(item.body, onJump)}</p>}
         {item.fix && <div className="aiFixBox">
-          <span className="aiFixTag">Fix</span>
+          <span className="aiFixTag">{item.fixLabel || 'Fix'}</span>
           <span>{highlightInlineTimes(item.fix, onJump)}</span>
         </div>}
       </div>
@@ -647,12 +662,14 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>
             <p className="verdictLine">
               <strong className={active.verdict==='good'?'green':active.verdict==='bad'?'red':''}>
-                {active.verdict==='good'?'What you did right: ':active.verdict==='bad'?'What you did wrong: ':'What happened: '}
+                {active.isCasualTag
+                  ? (active.badgeLabel==='Highlight'?'Highlight: ':active.badgeLabel==='Reset'?'Gold & reset: ':'Limit test: ')
+                  : (active.verdict==='good'?'What you did right: ':active.verdict==='bad'?'What you did wrong: ':'What happened: ')}
               </strong>
               {active.isAi ? highlightInlineTimes(active.detail, jumpToSec) : active.detail}
             </p>
             {active.coaching&&<p className="coachingLine">
-              <strong>{active.isAi?'Fix: ':active.verdict==='bad'?'What to do instead: ':'Next step: '}</strong>
+              <strong>{active.isAi?((active.fixLabel||'Fix')+': '):active.verdict==='bad'?(nonRift?'Next brawl: ':'What to do instead: '):'Next step: '}</strong>
               {active.isAi ? highlightInlineTimes(active.coaching, jumpToSec) : active.coaching}
             </p>}
             {active.climbNote&&<p className={'climbCallout '+(active.climbTone||'info')}>
@@ -669,10 +686,10 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
         <section className="panel consolePanel">
           <div className="consoleTabs" role="tablist" aria-label="Coaching Console">
             <button type="button" role="tab" aria-selected={consoleTab==='ai'} className={'consoleTab'+(consoleTab==='ai'?' active':'')} onClick={()=>setConsoleTab('ai')}>
-              <Sparkles size={15}/><span>AI Coach</span>{aiItems.length>0&&<em className="tabCount">{aiItems.length}</em>}
+              <Sparkles size={15}/><span>{nonRift?'AI Brawl Recap':'AI Coach'}</span>{aiItems.length>0&&<em className="tabCount">{aiItems.length}</em>}
             </button>
             <button type="button" role="tab" aria-selected={consoleTab==='breakdown'} className={'consoleTab'+(consoleTab==='breakdown'?' active':'')} onClick={()=>setConsoleTab('breakdown')}>
-              <Lightbulb size={15}/><span>Breakdown &amp; Climb</span>
+              <Lightbulb size={15}/><span>{nonRift?'Brawl Recap':'Breakdown & Climb'}</span>
             </button>
             <button type="button" role="tab" aria-selected={consoleTab==='matchup'} className={'consoleTab'+(consoleTab==='matchup'?' active':'')} onClick={()=>setConsoleTab('matchup')}>
               <Target size={15}/><span>{nonRift?'Build & Impact':'Matchup & Build'}</span>
@@ -682,7 +699,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
           <div className="consoleBody">
             {consoleTab==='ai'&&(!demo?<>
               <div className="between">
-                <h2><Sparkles size={19}/>AI Coach review</h2>
+                <h2><Sparkles size={19}/>{nonRift?`AI ${formatQueue(game.queue)||'ARAM'} Recap`:'AI Coach review'}</h2>
                 <div className="row">
                   <button className="link" onClick={()=>modal('settings')} title={tools?.vision?`AI model: ${tools.vision.model}`:'Configure AI model'}><Settings2 size={15}/>Model</button>
                   <button className="icon" onClick={checkTools} title="Refresh AI status"><RefreshCw size={16}/></button>
@@ -695,11 +712,11 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                 jumpToSec(sec)
               }}/>}
               <p>{nonRift
-                ? 'Get direct timestamped coaching on your teamfight positioning, engage timing, target selection, and reset decisions from your match VOD.'
+                ? 'No ranked climb lectures — get a fun, mechanics-first recap of your clutch highlights, spicy limit-tests, combo execution, and tactical gold-spend resets.'
                 : 'Get direct timestamped coaching on your highest-impact fights, deaths, and macro/lane decisions using your full map state, climb trends, and matchup.'}</p>
               {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
               <div className="row actions">
-                <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>{review.ai?'Re-run AI review':`Review ${clip?.start!=null?'match VOD':'highlight'}`}</button>
+                <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>{review.ai?(nonRift?'Re-run brawl recap':'Re-run AI review'):(nonRift?`Recap ${clip?.start!=null?'brawl VOD':'highlight'}`:`Review ${clip?.start!=null?'match VOD':'highlight'}`)}</button>
                 <button className="secondary" disabled={locked||!clip} onClick={async()=>{
                   setBusy(true)
                   try{
@@ -748,10 +765,10 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
                 {matchClimb.nextQueueGoal&&<div className="nextQueueBar"><strong>Climb check before next queue:</strong> {matchClimb.nextQueueGoal}</div>}
               </div>}
               <div className={matchClimb?'consoleSection split':''}>
-                <div className="between"><h2><Lightbulb size={19}/>Coaching breakdown</h2><small>What went right &amp; wrong</small></div>
+                <div className="between"><h2><Lightbulb size={19}/>{nonRift?'Brawl takeaways':'Coaching breakdown'}</h2><small>{nonRift?'Highlights, brawls & resets':'What went right & wrong'}</small></div>
                 {game.tips.map(t=>{
                   const v=t.verdict||'note'
-                  const badge=v==='good'?'What went right':v==='bad'?'Mistake':'Takeaway'
+                  const badge=v==='good'?(nonRift?'Highlight':'What went right'):v==='bad'?(nonRift?'Limit test':'Mistake'):'Takeaway'
                   return <div className={'tip verdictCard '+v} key={t.title}>
                     <div className="verdictHead"><span className={'verdictBadge '+v}>{badge}</span><h3>{t.title}</h3></div>
                     <p>{t.body}</p>
@@ -763,7 +780,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
 
             {consoleTab==='matchup'&&<>
               <div className="between" style={{flexWrap:'wrap',gap:8}}>
-                <h2><Target size={19}/>Matchup &amp; build intel</h2>
+                <h2><Target size={19}/>{nonRift?'Build & lobby impact':'Matchup & build intel'}</h2>
                 <div className="row">
                   {opgg?.matchup?.lolalyticsBuildUrl&&<a className="link" href={opgg.matchup.lolalyticsBuildUrl} target="_blank" rel="noreferrer">Lolalytics Build <ExternalLink size={13}/></a>}
                   {opgg?.profileUrl&&<a className="link" href={opgg.profileUrl} target="_blank" rel="noreferrer">OP.GG Profile <ExternalLink size={13}/></a>}
@@ -821,7 +838,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               const v=m.verdict||'mixed'
               return <button key={m.id} className={'event '+m.kind+' v-'+v+(active.id===m.id?' picked':'')} onClick={()=>selectMoment(m)}>
                 <Icon size={16}/><b>{m.isAi?m.timeStr:clock(m.time)}</b><span className="eventTitle">{m.title}</span>
-                <em className={'eventTag '+v}>{m.isAi?(m.isRight?'AI · Right':'AI · Wrong'):(v==='good'?'Right':v==='bad'?'Wrong':'Even')}</em>
+                <em className={'eventTag '+v}>{m.isAi?(m.verdictLabel||(m.isRight?'AI · Right':'AI · Wrong')):(nonRift?(v==='good'?'Highlight':v==='bad'?'Spicy':'Even'):(v==='good'?'Right':v==='bad'?'Wrong':'Even'))}</em>
                 {videoFor(m)&&<Film size={14}/>}
               </button>
             })}
