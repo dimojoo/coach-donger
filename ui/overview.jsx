@@ -1,4 +1,4 @@
-import React, {useState} from 'react'
+import React, {useEffect, useState} from 'react'
 import {Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlay, Compass, Crosshair, ExternalLink, FileVideo, Flame, Funnel, Minus, Plus, RefreshCw, ShieldAlert, Swords, Target, TrendingDown, TrendingUp, Trophy} from 'lucide-react'
 import {Select,Spinner,Avatar,Score,desktop,roleName,formatQueue,fmt,names,avatarStyle,date,clock,ratio} from './common'
 
@@ -156,7 +156,7 @@ function mergeHistoryWithOpgg(localGames, opgg, includeCasual = false) {
       id: 'OPGG_' + (m.id || `${m.createdAtMs}_${m.champion}`),
       playedAt: m.createdAtMs || 0,
       duration: m.duration || 0,
-      queue: queueMap[m.queue] || m.queue || 'Ranked',
+      queue: formatQueue(m.queue) || queueMap[m.queue] || m.queue || 'Normal',
       confirmed: true,
       reviewed: false,
       mediaCount: 0,
@@ -186,12 +186,28 @@ function mergeHistoryWithOpgg(localGames, opgg, includeCasual = false) {
   return out.sort((a, b) => (b.playedAt || 0) - (a.playedAt || 0))
 }
 
+function isCasualMatchRow(g) {
+  const q = formatQueue(g?.queue)
+  if (!q) return false
+  return q !== 'Ranked Solo/Duo' && q !== 'Ranked Flex'
+}
+
 function HistoryList({games,open,all,page,go,modal,keep=10,includeCasual=false,onToggleCasual}) {
   const [filter,setFilter]=useState('all')
   const [showCount,setShowCount]=useState(all?'50':'20')
   const [expandedOpgg,setExpandedOpgg]=useState(null)
-  const rows=games.filter(g=>filter==='all'||filter==='win'&&g.player.win||filter==='loss'&&g.player.win===false||
-    filter==='todo'&&!g.reviewed&&!g.opggOnly||filter==='done'&&g.reviewed||filter==='video'&&(g.mediaCount||g.available))
+  useEffect(()=>{
+    if(!includeCasual && (filter==='casual' || filter==='ranked')) setFilter('all')
+  },[includeCasual,filter])
+  const casualCount=games.filter(isCasualMatchRow).length
+  const rows=games.filter(g=>filter==='all'||
+    filter==='casual'&&isCasualMatchRow(g)||
+    filter==='ranked'&&!isCasualMatchRow(g)||
+    filter==='win'&&g.player.win||
+    filter==='loss'&&g.player.win===false||
+    filter==='todo'&&!g.reviewed&&!g.opggOnly||
+    filter==='done'&&g.reviewed||
+    filter==='video'&&(g.mediaCount||g.available))
   const limit=showCount==='all'?rows.length:Number(showCount)
   const visible=rows.slice(0,limit)
   const showOptions=[
@@ -201,6 +217,15 @@ function HistoryList({games,open,all,page,go,modal,keep=10,includeCasual=false,o
     ['100','Show 100'],
     ['250','Show 250'],
     ['all',`Show all (${rows.length})`]
+  ]
+  const filterOptions=[
+    ['all','All games'],
+    ...(includeCasual ? [['casual',`ARAM & Normals (${casualCount})`],['ranked','Ranked only']] : []),
+    ['video','VOD / Replay ready'],
+    ['win','Wins'],
+    ['loss','Losses'],
+    ['todo','To review'],
+    ['done','Reviewed']
   ]
   const nextCount=()=>{
     if(limit<20) setShowCount('20')
@@ -214,10 +239,10 @@ function HistoryList({games,open,all,page,go,modal,keep=10,includeCasual=false,o
       <h2>{all?'Review library':'Match history'} <span className="count">{rows.length}</span></h2>
       <div className="row historyControls">
         {onToggleCasual&&<button type="button" className={'chip'+(includeCasual?' active':'')} role="switch" aria-checked={!!includeCasual} onClick={onToggleCasual} title="Include ARAM & Normal games for review">
-          {includeCasual?'ARAM & Normals: On':'ARAM & Normals: Off'}
+          {includeCasual?`ARAM & Normals: On${casualCount?` (${casualCount})`:''}`:'ARAM & Normals: Off'}
         </button>}
         <Select label="Games to show" options={showOptions} value={showCount} change={setShowCount}/>
-        <Select label="Filter games" icon={Funnel} options={[['all','All games'],['video','VOD / Replay ready'],['win','Wins'],['loss','Losses'],['todo','To review'],['done','Reviewed']]} value={filter} change={setFilter}/>
+        <Select label="Filter games" icon={Funnel} options={filterOptions} value={filter} change={setFilter}/>
       </div>
     </div>
     <div className="gameList">

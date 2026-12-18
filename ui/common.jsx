@@ -32,13 +32,25 @@ export function formatQueue(q) {
     FLEXRANKED: 'Ranked Flex',
     'RANKED FLEX': 'Ranked Flex',
     NORMAL: 'Normal',
+    NORMAL_DRAFT: 'Normal Draft',
     'NORMAL DRAFT': 'Normal Draft',
+    BLIND: 'Normal Blind',
     'NORMAL BLIND': 'Normal Blind',
     ARAM: 'ARAM',
+    'ARAM: MAYHEM': 'ARAM: Mayhem',
+    KIWI: 'ARAM: Mayhem',
     SWIFTPLAY: 'Swiftplay',
+    SWIFT_PLAY: 'Swiftplay',
     QUICKPLAY: 'Quickplay',
+    QUICK_PLAY: 'Quickplay',
     CLASH: 'Clash',
-    'ARAM CLASH': 'ARAM Clash'
+    'ARAM CLASH': 'ARAM Clash',
+    'ARURF CLASH': 'ARURF Clash',
+    ARURF: 'ARURF',
+    URF: 'URF',
+    ARENA: 'Arena',
+    CHERRY: 'Arena',
+    BRAWL: 'Brawl'
   }
   return map[raw.toUpperCase()] || raw
 }

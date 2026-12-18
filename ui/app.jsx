@@ -320,7 +320,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
         ['TH2','Thailand'],
         ['PH2','Philippines']
       ].map(([code,name])=><option key={code} value={code}>{name}</option>)}</select></label>
-      <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option><option value="400">Normal Draft</option><option value="450">ARAM</option><option value="">All queues (Ranked, Normal, ARAM)</option></select></label></div>
+      <label>Queue<select {...field('queue')}><option value="420">Ranked Solo/Duo</option><option value="440">Ranked Flex</option><option value="400">Normal Draft</option><option value="480">Swiftplay</option><option value="450">ARAM</option><option value="2400">ARAM: Mayhem</option><option value="">All queues (Ranked, Normal, ARAM)</option></select></label></div>
       <button type="button" className="primary wide" disabled={busy||!input.riotId.includes('#')} onClick={()=>run(async()=>{
         const prof=await desktop.refreshOpgg(input.riotId,input.platform)
         await reload()

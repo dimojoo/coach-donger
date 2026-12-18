@@ -693,7 +693,11 @@ function registerIpc() {
     cfgStore.save()
     save()
     await jobs.pruneOldVods().catch(() => {})
+    if (watcher.running) await watcher.running.catch(() => {})
     await watcher.poll()
+    if (data.includeCasualModes && process.env.COACH_SMOKE_TEST !== '1') {
+      await opgg.refreshProfile().catch(() => {})
+    }
     return overview()
   })
 

@@ -176,3 +176,28 @@ test('re-checks account and phase before downloading from a prior snapshot', asy
   await assert.rejects(client.download('NA1_123'), { code: 'ACTIVE' })
   assert.ok(mock.calls.every(c => c.options.method === 'GET'))
 })
+
+test('parses ARAM Mayhem (queue 2400), Swiftplay, and gameMode fallbacks while excluding bots and TFT', async t => {
+  const mock = mockLeague(t)
+  mock.responses[historyPath] = {
+    games: {
+      games: [
+        { ...example, gameId: 501, queueId: 2400, gameMode: 'KIWI', mapId: 12, gameCreation: example.gameCreation + 4000 },
+        { ...example, gameId: 502, queueId: 843, gameMode: 'SWIFTPLAY', mapId: 11, gameCreation: example.gameCreation + 3000 },
+        { ...example, gameId: 503, queueId: 9999, gameMode: 'ARAM', mapId: 12, gameCreation: example.gameCreation + 2000 },
+        { ...example, gameId: 504, queueId: 1090, gameMode: 'TFT', mapId: 22, gameCreation: example.gameCreation + 1500 },
+        { ...example, gameId: 505, queueId: 890, gameMode: 'SWIFTPLAY', mapId: 11, gameCreation: example.gameCreation + 1000 }
+      ]
+    }
+  }
+  const client = await connectClient()
+  const snapshot = await client.snapshot()
+  assert.deepEqual(
+    snapshot.games.map(g => [g.id, g.queue]),
+    [
+      ['NA1_501', 'ARAM: Mayhem'],
+      ['NA1_502', 'Swiftplay'],
+      ['NA1_503', 'ARAM']
+    ]
+  )
+})
