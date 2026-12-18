@@ -2,7 +2,7 @@
   "name": "league-of-legends-coach",
   "productName": "League of Legends Coach",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Windows desktop post-game review, live auto-recorder, and AI coaching app for League of Legends",
   "author": "dimojoo",
   "repository": {

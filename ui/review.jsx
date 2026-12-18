@@ -200,9 +200,16 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>}
           </div>
         </section>
-        <section className="panel coach"><div className="between"><h2><Lightbulb size={19}/>Review prompts</h2><small>From match data</small></div>
-          {game.tips.map(t=><div className="tip" key={t.title}><h3>{t.title}</h3><p>{t.body}</p>
-            {t.time!=null&&<button className="link" onClick={()=>{chooseFilter('all');selectMoment(moments.find(m=>m.time===t.time)||moments[0]);mediaBox.current?.scrollIntoView({behavior:'smooth'})}}>Go to {clock(t.time)} <ArrowRight size={14}/></button>}</div>)}
+        <section className="panel coach"><div className="between"><h2><Lightbulb size={19}/>Coaching breakdown</h2><small>What went right &amp; wrong</small></div>
+          {game.tips.map(t=>{
+            const v=t.verdict||'note'
+            const badge=v==='good'?'What went right':v==='bad'?'Mistake':'Takeaway'
+            return <div className={'tip verdictCard '+v} key={t.title}>
+              <div className="verdictHead"><span className={'verdictBadge '+v}>{badge}</span><h3>{t.title}</h3></div>
+              <p>{t.body}</p>
+              {t.time!=null&&<button className="link" onClick={()=>{chooseFilter('all');selectMoment(moments.find(m=>m.time===t.time)||moments[0]);mediaBox.current?.scrollIntoView({behavior:'smooth'})}}>Go to {clock(t.time)} <ArrowRight size={14}/></button>}
+            </div>
+          })}
         </section>
         {!demo&&<section className="panel coach">
           <div className="between"><h2><Sparkles size={19}/>AI review</h2>

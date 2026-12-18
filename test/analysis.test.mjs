@@ -151,3 +151,21 @@ test('season counts each game once and weights rates by playtime and participati
   assert.equal(summary.champions[1].kda, null)
   assert.equal(season([]).winRate, null)
 })
+
+test('coaching breakdown delivers direct good/bad verdicts without asking self-quiz questions', () => {
+  for (const p of demo.participants) {
+    const { tips, moments } = analyze(demo, p.id)
+    assert.ok(tips.length >= 2)
+    for (const tip of tips) {
+      assert.ok(['good', 'bad', 'note'].includes(tip.verdict))
+      assert.doesNotMatch(tip.body, /\?/)
+      assert.doesNotMatch(tip.title, /Check the cost|Count missed last hits|Review a likely teamfight/i)
+    }
+    for (const m of moments) {
+      assert.doesNotMatch(m.detail, /\?/)
+    }
+  }
+  const riven = analyze(demo, 1)
+  assert.ok(riven.tips.some(t => t.verdict === 'bad'))
+  assert.ok(riven.tips.some(t => t.verdict === 'good'))
+})

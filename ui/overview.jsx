@@ -63,15 +63,26 @@ function HistoryList({games,open,all,page,go}) {
 function Focus({games,open}) {
   const timed=games.filter(g=>g.hasTimeline)
   const early=timed.filter(g=>g.stats.earlyDeaths>0)
+  const csRows=games.filter(g=>g.stats.csPerMin!=null && g.player.role!=='UTILITY' && g.player.role!=='SUPPORT')
+  const avgCs=csRows.length ? csRows.reduce((s,g)=>s+g.stats.csPerMin,0)/csRows.length : null
   const first=early[0] || timed[0] || games[0]
   const target=early.length?'death':'opening'
-  const title=early.length?'Survive the early game':'Review the first three waves'
+  const isMistake=early.length>0 || (avgCs!=null && avgCs<5.8)
+  const title=early.length
+    ? 'Stop giving up pre-10m deaths'
+    : (avgCs!=null && avgCs<5.8)
+      ? `Bring CS pace up (${avgCs.toFixed(1)}/min)`
+      : 'Clean early laning discipline'
   return <section className="panel focus">
     <div className="focusHead"><span className="target"><Crosshair size={19}/></span><h2>Coaching focus</h2></div>
-    <h3>{title}</h3>
-    <p>{early.length?<React.Fragment>You died before 10 minutes in <strong>{early.length} of {timed.length} games</strong>. Look for the last chance to back away before the first death.</React.Fragment>:
-      'Pause on each wave. Count the last hits you gave up and check whether the trade was worth it.'}</p>
-    {first && <button className="link" onClick={()=>open(first,target)}>{early.length?'Review first death':'Review opening'}<ArrowUpRight size={16}/></button>}
+    <div className="verdictHead" style={{marginTop:14}}>
+      <span className={'verdictBadge '+(isMistake?'bad':'good')}>{isMistake?'Top mistake':'Strength'}</span>
+      <h3 style={{margin:0}}>{title}</h3>
+    </div>
+    <p style={{marginTop:8}}>{early.length?<React.Fragment>You died before 10 minutes in <strong>{early.length} of {timed.length} games</strong>, giving away early XP and wave control. Backing off 5–10 seconds earlier when river is unwarded is your biggest win-rate fix.</React.Fragment>:
+      (avgCs!=null && avgCs<5.8)?`You avoided early deaths, but averaged ${avgCs.toFixed(1)} CS/min across ${csRows.length} games — catch crashing side-lane waves before grouping mid.`:
+      'Zero pre-10-minute deaths across your tracked games — you consistently protect your early laning curve and hit mid-game on schedule.'}</p>
+    {first && <button className="link" onClick={()=>open(first,target)}>{early.length?'Watch earliest death':'Watch opening'}<ArrowUpRight size={16}/></button>}
   </section>
 }
 
