@@ -4,6 +4,25 @@ import champions from '../assets/champions.json'
 
 export const names = id => champions[id]?.name || id
 export const roleName = { TOP: 'Top', MIDDLE: 'Mid', JUNGLE: 'Jungle', UTILITY: 'Support', BOTTOM: 'Bot', SUPPORT: 'Support' }
+export function formatQueue(q) {
+  const raw = String(q || '').trim()
+  if (!raw || raw.toLowerCase() === 'unknown') return ''
+  const map = {
+    SOLORANKED: 'Ranked Solo/Duo',
+    'RANKED SOLO/DUO': 'Ranked Solo/Duo',
+    FLEXRANKED: 'Ranked Flex',
+    'RANKED FLEX': 'Ranked Flex',
+    NORMAL: 'Normal',
+    'NORMAL DRAFT': 'Normal Draft',
+    'NORMAL BLIND': 'Normal Blind',
+    ARAM: 'ARAM',
+    SWIFTPLAY: 'Swiftplay',
+    QUICKPLAY: 'Quickplay',
+    CLASH: 'Clash',
+    'ARAM CLASH': 'ARAM Clash'
+  }
+  return map[raw.toUpperCase()] || raw
+}
 export const clock = time => Math.floor(time / 60) + ':' + String(Math.floor(time % 60)).padStart(2, '0')
 export const date = time => time ? new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'Unknown'
 export const fmt = (n, suffix = '') => n == null ? '—' : n + suffix

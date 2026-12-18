@@ -1,6 +1,6 @@
 import React, {useState} from 'react'
 import {Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Check, ChevronRight, CirclePlay, Compass, Crosshair, ExternalLink, FileVideo, Flame, Funnel, Minus, Plus, RefreshCw, ShieldAlert, Swords, Target, TrendingDown, TrendingUp, Trophy} from 'lucide-react'
-import {Select,Spinner,Avatar,Score,desktop,roleName,fmt,names,avatarStyle,date,clock,ratio} from './common'
+import {Select,Spinner,Avatar,Score,desktop,roleName,formatQueue,fmt,names,avatarStyle,date,clock,ratio} from './common'
 
 function Summary({stats,games,open,opgg,climb,modal}) {
   const main=stats.champions[0] || opgg?.champions?.[0]
@@ -226,7 +226,7 @@ function HistoryList({games,open,all,page,go,modal,keep=10,includeCasual=false,o
         const hasReplay=g.available
         const rec=g.opggRecord
         const isExpanded=g.opggOnly && expandedOpgg===g.id
-        const isCasualQueue=g.queue && !['Ranked Solo/Duo','Ranked Flex','SOLORANKED','FLEXRANKED'].includes(g.queue)
+        const queueLabel=formatQueue(g.queue)
         return <React.Fragment key={g.id}>
           <button className={'gameRow item'+outcome+(g.opggOnly?' opggRow':'')} onClick={()=>g.opggOnly?setExpandedOpgg(isExpanded?null:g.id):open(g)}>
             <span className="matchup">
@@ -236,7 +236,7 @@ function HistoryList({games,open,all,page,go,modal,keep=10,includeCasual=false,o
               </span>
               <span><b>{names(p.champion)}</b> {g.opponent && <span className="opponent"><i>vs</i> {names(g.opponent)}</span>}
                 <small>
-                  {g.confirmed?(isCasualQueue && roleName[p.role] ? `${roleName[p.role]} · ${g.queue}` : (roleName[p.role] || g.queue || 'League')):'Choose player'} <em>·</em> {date(g.playedAt)}
+                  {g.confirmed?([roleName[p.role],queueLabel].filter(Boolean).join(' · ') || 'League'):'Choose player'} <em>·</em> {date(g.playedAt)}
                   {g.opggOnly ? <span className="vodTag opgg">OP.GG{rec?.averageTier?` · ${rec.averageTier}`:''}</span>
                     : hasVod ? <span className="vodTag ready"><FileVideo size={11}/>VOD ready</span>
                     : hasReplay ? <span className="vodTag replay">Replay ready</span>

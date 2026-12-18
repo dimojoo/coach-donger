@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Coins,Compass,Copy,Download,ExternalLink,Film,Flag,Focus,FolderOpen,Image,Lightbulb,Play,Plus,RefreshCw,Save,Scale,Settings2,Skull,Sparkles,Swords,Target,TrendingDown,TrendingUp,Upload,Users,Video} from 'lucide-react'
-import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,avatarStyle} from './common'
+import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,formatQueue,avatarStyle} from './common'
 
 const kinds={ai:['AI Review',Sparkles],opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
 const roleRank={TOP:0,JUNGLE:1,MIDDLE:2,BOTTOM:3,UTILITY:4,SUPPORT:4}
@@ -385,7 +385,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
     <div className="panel matchTop">
       <Avatar id={p.champion} size={62}/>
       <div><h1>{names(p.champion)} <b className={p.win?'green':'red'}>{p.win==null?'':p.win?'Victory':'Defeat'}</b></h1>
-      <small>{roleName[p.role] || 'League'} · {date(game.playedAt)} · {clock(game.duration)} · Patch {game.patch} {game.queue!=='Unknown'&&' · '+game.queue}</small></div>
+      <small>{roleName[p.role] || 'League'} · {date(game.playedAt)} · {clock(game.duration)} · Patch {game.patch}{formatQueue(game.queue)?' · '+formatQueue(game.queue):''}</small></div>
       <div className="matchStats"><span><Score p={p}/><small>K / D / A</small></span><span>{fmt(stats.csPerMin)}<small>CS / min</small></span>
         <span>{fmt(stats.kp,'%')}<small>Kill part.</small></span><span>{fmt(p.vision)}<small>Vision</small></span></div>
     </div>
