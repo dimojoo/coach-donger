@@ -310,7 +310,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             </div>
           </div>
           {review.ai&&<div className="tip"><small>{review.ai.model} · {review.ai.frames} frames</small><p className="notes">{review.ai.text}</p></div>}
-          <p>Get direct coaching on your first 3 waves and key clips using your full map state, climb trends, and lane matchup.</p>
+          <p>Get direct coaching on your {p.role==='JUNGLE'?'first clear':'first 3 waves'} and key clips using your full map state, climb trends, and matchup.</p>
           {tools&&!tools.vision.ready&&<p>{tools.vision.reason} <button className="link" onClick={()=>modal('settings')}>Configure AI</button></p>}
           <div className="row actions">
             <button className="primary" disabled={locked||!clip||!tools?.vision.ready} onClick={()=>start('vision',clip.start==null?{key:video}:{})}><Sparkles size={16}/>Review {clip?.start!=null?'clips':'highlight'}</button>
