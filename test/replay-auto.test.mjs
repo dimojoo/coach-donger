@@ -10,12 +10,14 @@ import {
   captureReplayReviewStills,
   ensureLeagueClientReady,
   ensureReplayApiEnabled,
+  focusPlayerCamera,
   getReplayPlayback,
   openReplayForMatch,
   readInstalledPatch,
   recoverGameCfgBackup,
   setReplayCamera,
-  setReplayPlayback
+  setReplayPlayback,
+  waitForSeekAndFocus
 } from '../lib/replay-auto.mjs'
 
 test('ensureReplayApiEnabled enables EnableReplayApi=1 while preserving CRLF and CfgVersion', async t => {
@@ -286,4 +288,67 @@ test('live embedded replay controls query playback, clamp seek/speed, switch cam
     }
   })
   assert.equal(tuckBehindCalled, true)
+})
+
+test('focusPlayerCamera strips #TAG from Riot ID so Replay API locks camera instead of reverting to Directed mode, and re-locks after seek', async () => {
+  const attempted = []
+  let seekedTo = null
+  let isSeeking = true
+  let attached = false
+  let selected = ''
+
+  const mockApi = async (endpoint, body) => {
+    if (endpoint === '/liveclientdata/playerlist') {
+      return [
+        {
+          championName: 'Riven',
+          riotIdGameName: 'E R1 Auto W Q',
+          riotIdTagLine: 'R2Q3',
+          riotId: 'E R1 Auto W Q#R2Q3',
+          summonerName: 'E R1 Auto W Q#R2Q3',
+          team: 'ORDER'
+        }
+      ]
+    }
+    if (endpoint === '/replay/render') {
+      if (body?.selectionName) {
+        attempted.push(body.selectionName)
+        if (body.selectionName.includes('#')) {
+          selected = ''
+          attached = false
+        } else {
+          selected = body.selectionName
+          attached = true
+        }
+      }
+      return { selectionName: selected, cameraAttached: attached }
+    }
+    if (endpoint === '/replay/playback') {
+      if (body?.time != null) {
+        seekedTo = body.time
+        selected = ''
+        attached = false
+        isSeeking = true
+        return { time: 0, seeking: true }
+      }
+      const wasSeeking = isSeeking
+      isSeeking = false
+      return { time: wasSeeking ? 100 : seekedTo, seeking: wasSeeking }
+    }
+    return {}
+  }
+
+  const ok = await focusPlayerCamera({ champion: 'Riven', name: 'E R1 Auto W Q#R2Q3', team: 100 }, undefined, { replayApi: mockApi })
+  assert.equal(ok, true)
+  assert.equal(attempted[0], 'E R1 Auto W Q')
+  assert.equal(selected, 'E R1 Auto W Q')
+  assert.equal(attached, true)
+
+  // Simulate a seek resetting cameraAttached to false, then verify waitForSeekAndFocus restores lock
+  await mockApi('/replay/playback', { time: 256 })
+  assert.equal(attached, false)
+  const relocked = await waitForSeekAndFocus({ champion: 'Riven', name: 'E R1 Auto W Q#R2Q3', team: 100 }, 256, undefined, { replayApi: mockApi })
+  assert.equal(relocked, true)
+  assert.equal(attached, true)
+  assert.equal(selected, 'E R1 Auto W Q')
 })

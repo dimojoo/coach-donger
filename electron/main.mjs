@@ -24,7 +24,8 @@ import {
   setLeagueAudioMuted,
   setReplayCamera,
   setReplayPlayback,
-  tuckReplayBehind
+  tuckReplayBehind,
+  waitForSeekAndFocus
 } from '../lib/replay-auto.mjs'
 import { LiveRecorder } from '../lib/live-recorder.mjs'
 import { openConfig } from '../lib/config.mjs'
@@ -704,9 +705,13 @@ function registerIpc() {
     const recCfg = db.settings?.recording || {}
     const status = await replayStatus()
     if (activeEmbedded && activeEmbedded.matchId === id && status.ready) {
-      await setReplayCamera({ player: analysis.player })
+      activeEmbedded.playerId = analysis.player.id
+      activeEmbedded.player = analysis.player
       if (Number.isFinite(startTime)) {
         await setReplayPlayback({ time: startTime, paused: false, length: analysis.duration })
+        await waitForSeekAndFocus(analysis.player, startTime)
+      } else {
+        await setReplayCamera({ player: analysis.player })
       }
       await tuckReplayBehind()
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus()
@@ -741,6 +746,8 @@ function registerIpc() {
       matchId: id,
       duration: analysis.duration,
       playerId: analysis.player.id,
+      player: analysis.player,
+      wasSeeking: false,
       launchedByUs: !!opened.launchedByUs,
       launchedClientByUs: !!opened.launchedClientByUs,
       restoreCfg: opened.restoreCfg,
@@ -749,7 +756,9 @@ function registerIpc() {
 
     if (Number.isFinite(startTime)) {
       await setReplayPlayback({ time: startTime, paused: false, length: analysis.duration }).catch(() => {})
+      await waitForSeekAndFocus(analysis.player, startTime).catch(() => {})
     }
+    await setReplayCamera({ player: analysis.player }).catch(() => {})
     await tuckReplayBehind().catch(() => {})
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus()
 
@@ -780,6 +789,10 @@ function registerIpc() {
         await stopEmbeddedReplay({ forceClose: false })
         return { active: false }
       }
+      if (activeEmbedded.wasSeeking && !pb.seeking && activeEmbedded.player) {
+        setReplayCamera({ player: activeEmbedded.player, cameraAttached: true }).catch(() => {})
+      }
+      activeEmbedded.wasSeeking = !!pb.seeking
       return {
         active: true,
         matchId: activeEmbedded.matchId,
@@ -815,6 +828,7 @@ function registerIpc() {
       const analysis = library.detail(matchId, Number(playerId) || undefined)
       await setReplayCamera({ player: analysis.player, cameraAttached: true })
       activeEmbedded.playerId = analysis.player.id
+      activeEmbedded.player = analysis.player
       return { playerId: analysis.player.id, champion: analysis.player.champion }
     }
     const current = await getReplayPlayback()
@@ -830,7 +844,14 @@ function registerIpc() {
       if (Number.isFinite(time)) patch.time = time
       if (Number.isFinite(speed)) patch.speed = speed
     }
+    const didSeek = patch.time != null
     const next = await setReplayPlayback(patch)
+    const activePlayer = activeEmbedded.player || library.detail(matchId, activeEmbedded.playerId).player
+    if (didSeek && activePlayer) {
+      await waitForSeekAndFocus(activePlayer, next.time).catch(() => {})
+    } else if (patch.paused === false && activePlayer) {
+      await setReplayCamera({ player: activePlayer, cameraAttached: true }).catch(() => {})
+    }
     return {
       active: true,
       matchId: activeEmbedded.matchId,

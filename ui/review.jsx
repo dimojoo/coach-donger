@@ -418,7 +418,8 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
           if(st && !st.seeking && Math.abs((st.time||0)-s.time)<=2.5) break
         }
         await desktop.replayControl({id,action:'pause'}).catch(()=>{})
-        await new Promise(r=>setTimeout(r,220))
+        await desktop.replayControl({id,action:'camera',playerId:embedded?.playerId||game?.player?.id}).catch(()=>{})
+        await new Promise(r=>setTimeout(r,260))
         ctx.drawImage(liveVideoRef.current,0,0,1280,720)
         const dataUrl=canvas.toDataURL('image/jpeg',0.86)
         frames.push({time:s.time,kind:s.kind,dataUrl})
@@ -563,7 +564,7 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
   }
   const selectMoment=m=>{
     select(m.id)
-    const targetSec=m.isAi ? m.time : m.start
+    const targetSec=m.isAi ? m.time : ((m.kind==='kill'||m.kind==='death') && isEmbeddedActive ? Math.max(m.start??0, (m.time??0)-12) : m.start)
     if(isEmbeddedActive && playerMode!=='mp4' && Number.isFinite(targetSec)){
       setCurrentGameSec(targetSec)
       replayCtrl({action:'seek',time:targetSec,paused:false})
