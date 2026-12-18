@@ -30,14 +30,14 @@ function pixel(file) {
   return exec(['-i', file, '-frames:v', '1', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'])
 }
 
-test('probe reads MP4 dimensions and frame returns a 768px JPEG', async t => {
+test('probe reads MP4 dimensions and frame returns a 1280px JPEG', async t => {
   const { file } = await fixture(t)
   assert.deepEqual(await probe(file), { duration: 2, width: 320, height: 180 })
   const picture = await frame(file, 1.5)
   assert.equal(picture.readUInt16BE(0), 0xffd8)
   const marker = picture.indexOf(Buffer.from([0xff, 0xc0]))
   assert.ok(marker > 0)
-  assert.equal(picture.readUInt16BE(marker + 7), 768)
+  assert.equal(picture.readUInt16BE(marker + 7), 1280)
   await assert.rejects(frame(file, 10), /No frame/)
   await assert.rejects(frame(file, -1), /Invalid/)
 })
