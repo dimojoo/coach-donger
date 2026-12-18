@@ -80,7 +80,8 @@ function Tools({tools}) {
 
 const defaultCatalog = {
   ollama: { label: 'Ollama (Local — Default)', defaultModel: 'gemma3:4b', presets: ['gemma3:4b', 'gemma3:12b', 'qwen2.5vl:7b'] },
-  'gemini-cli': { label: 'Gemini Subscription (Gemini CLI)', cli: 'gemini', defaultModel: 'auto', presets: ['auto', 'gemini-2.5-pro', 'gemini-2.5-flash'] },
+  'agy-cli': { label: 'Antigravity Subscription (Neon & Carbon — agy CLI)', cli: 'agy', defaultModel: 'gemini-4-carbon-medium', presets: ['gemini-4-carbon-medium', 'gemini-4-carbon-high', 'gemini-4-neon-high', 'gemini-4-neon-medium', 'gemini-4-hydrogen-medium'] },
+  'gemini-cli': { label: 'Gemini Subscription (Gemini CLI)', cli: 'gemini', defaultModel: 'auto', presets: ['auto', 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-pro'] },
   'claude-cli': { label: 'Claude Subscription (Claude CLI)', cli: 'claude', defaultModel: 'sonnet', presets: ['sonnet', 'opus', 'claude-sonnet-4-0'] },
   'codex-cli': { label: 'ChatGPT Subscription (Codex CLI)', cli: 'codex', defaultModel: 'auto', presets: ['auto', 'gpt-5', 'o4-mini', 'gpt-4.1'] },
   gemini: { label: 'Google Gemini (API Key)', needsKey: true, defaultModel: 'gemini-2.5-flash', presets: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'] },
@@ -108,7 +109,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
   const cliInstalled=aiInit.cliInstalled || {}
   const [aiProvider,setAiProvider]=useState(aiInit.provider || 'ollama')
   const [aiModels,setAiModels]=useState(()=>({
-    ollama:'gemma3:4b', 'gemini-cli':'auto', 'claude-cli':'sonnet', 'codex-cli':'auto',
+    ollama:'gemma3:4b', 'agy-cli':'gemini-4-carbon-medium', 'gemini-cli':'auto', 'claude-cli':'sonnet', 'codex-cli':'auto',
     gemini:'gemini-2.5-flash', openai:'gpt-4o', anthropic:'claude-sonnet-4-0', custom:'gpt-4o',
     ...(aiInit.models || {})
   }))
@@ -217,6 +218,7 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
               <option value="ollama">Ollama (Local — Default)</option>
             </optgroup>
             <optgroup label="Use Your Subscription (No API Key)">
+              <option value="agy-cli">Antigravity (Gemini 4 Neon &amp; Carbon — agy CLI{cliInstalled['agy-cli']?' — Installed':''})</option>
               <option value="gemini-cli">Gemini Subscription (Gemini CLI{cliInstalled['gemini-cli']?' — Installed':''})</option>
               <option value="claude-cli">Claude Pro / Max (Claude CLI{cliInstalled['claude-cli']?' — Installed':''})</option>
               <option value="codex-cli">ChatGPT Plus / Pro (Codex CLI{cliInstalled['codex-cli']?' — Installed':''})</option>

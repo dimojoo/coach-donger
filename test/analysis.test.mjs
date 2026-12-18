@@ -50,7 +50,8 @@ test('imports Match-v5, converts game and event clocks, and drops repeated kill 
   assert.equal(stats.visionPerMin, 0.5)
   assert.equal(stats.damagePerMin, 400)
   assert.equal(stats.goldPerMin, 320)
-  assert.equal(moments.at(-1).title, 'Execution')
+  assert.ok(moments.some(m => m.title === 'Execution'))
+  assert.ok(moments.some(m => m.kind === 'farm'))
   assert.deepEqual(clips[1], { start: 570, end: 608, momentIds: [moments[1].id, moments[2].id] })
   const older = structuredClone(raw)
   delete older.info.gameEndTimestamp
@@ -94,8 +95,8 @@ test('groups nearby deaths but keeps simultaneous fights in different places dis
   const fights = result.moments.filter(m => m.kind === 'fight')
   assert.deepEqual(fights.map(m => m.time), [391, 394])
   assert.deepEqual(fights.map(m => m.end), [411, 413])
-  assert.equal(result.clips.length, 2)
-  assert.equal(result.reviewSeconds, 342)
+  assert.equal(result.clips.length, 3)
+  assert.equal(result.reviewSeconds, 387)
   const separated = analyze({ ...demo, events: [events[0], events[3]] }, 1)
   assert.ok(!separated.moments.some(m => m.kind === 'fight'))
   const late = analyze({ ...demo, events: [events[0], { ...events[2], time: 406 }] }, 1)
@@ -105,8 +106,10 @@ test('groups nearby deaths but keeps simultaneous fights in different places dis
 test('opening, personal moments and inferred teamfights share clipped review windows', () => {
   const review = analyze(demo, 1)
   assert.equal(review.moments.filter(m => m.kind === 'fight').length, 4)
+  assert.ok(review.moments.some(m => m.kind === 'farm'))
+  assert.ok(review.moments.some(m => m.kind === 'trade'))
   assert.equal(review.stats.earlyDeaths, 1)
-  assert.equal(review.reviewSeconds, 605)
+  assert.equal(review.reviewSeconds, 706)
   for (const p of demo.participants) {
     const { clips, moments, reviewSeconds, tips } = analyze(demo, p.id)
     assert.equal(moments.filter(m => m.kind === 'death').length, p.deaths)
@@ -163,9 +166,32 @@ test('coaching breakdown delivers direct good/bad verdicts without asking self-q
     }
     for (const m of moments) {
       assert.doesNotMatch(m.detail, /\?/)
+      assert.ok(['good', 'bad', 'mixed'].includes(m.verdict))
+      assert.ok(typeof m.verdictLabel === 'string' && m.verdictLabel.length > 0)
+      assert.ok(typeof m.coaching === 'string' && m.coaching.length > 0)
     }
   }
   const riven = analyze(demo, 1)
   assert.ok(riven.tips.some(t => t.verdict === 'bad'))
   assert.ok(riven.tips.some(t => t.verdict === 'good'))
+  assert.ok(riven.moments.some(m => m.verdict === 'bad'))
+  assert.ok(riven.moments.some(m => m.verdict === 'good'))
+})
+
+test('flags 1-for-1 post-kill overstays and rapid re-engage wave skips explicitly on moments', () => {
+  const overstayMatch = {
+    ...demo,
+    events: [
+      { time: 520, killer: 1, victim: 6, assists: [] },
+      { time: 529, killer: 8, victim: 1, assists: [6] },
+      { time: 575, killer: 6, victim: 1, assists: [] }
+    ]
+  }
+  const res = analyze(overstayMatch, 1)
+  const killMoment = res.moments.find(m => m.kind === 'kill')
+  assert.equal(killMoment.verdict, 'bad')
+  assert.match(killMoment.verdictLabel, /Bad Trade/i)
+  const farmSkip = res.moments.find(m => m.kind === 'farm' && /Skipped wave catch/i.test(m.title))
+  assert.ok(farmSkip)
+  assert.equal(farmSkip.verdict, 'bad')
 })

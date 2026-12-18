@@ -1,8 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Copy,Download,ExternalLink,Film,Flag,Focus,FolderOpen,Image,Lightbulb,Play,Plus,RefreshCw,Save,Settings2,Skull,Sparkles,Swords,Target,Upload,Users,Video} from 'lucide-react'
+import {ArrowLeft,ArrowRight,Check,Clapperboard,ClipboardCopy,Clock3,Coins,Copy,Download,ExternalLink,Film,Flag,Focus,FolderOpen,Image,Lightbulb,Play,Plus,RefreshCw,Save,Scale,Settings2,Skull,Sparkles,Swords,Target,Upload,Users,Video} from 'lucide-react'
 import {api,desktop,Avatar,fmt,names,Modal,Score,Select,Spinner,clock,date,roleName,avatarStyle} from './common'
 
-const kinds={opening:['Opening',Flag],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
+const kinds={opening:['Opening',Flag],farm:['Farming',Coins],trade:['Trades',Scale],kill:['Kills',Swords],death:['Deaths',Skull],fight:['Teamfights',Users]}
 function AddVideo({game,tools,close,start,checkTools,report}){
   const [file,choose]=useState(null)
   const [offset,shift]=useState(0)
@@ -191,9 +191,26 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
             {clip&&<div className="row">
               <button className="link" onClick={()=>desktop.showClip(id,clip.key).catch(e=>report(e.message))}><FolderOpen size={15}/>Show in folder</button>
               <button className="link" onClick={()=>desktop.saveClip(id,clip.key).then(r=>{if(!r.canceled)report('Clip saved.')}).catch(e=>report(e.message))}><Download size={15}/>Save copy</button></div>}</div>}
-          <div className="momentInfo">
-            <div className="between"><h2>{active.title}</h2><b>{clock(active.start)} – {clock(active.end)}</b></div>
-            <p>{active.detail}</p>
+          <div className={'momentInfo momentVerdict '+(active.verdict||'mixed')}>
+            <div className="between">
+              <div className="verdictHead">
+                <span className={'verdictBadge '+(active.verdict==='good'?'good':active.verdict==='bad'?'bad':'')}>
+                  {active.verdictLabel || (active.verdict==='good'?'Good play':active.verdict==='bad'?'Mistake':'Play analysis')}
+                </span>
+                <h2>{active.title}</h2>
+              </div>
+              <b>{clock(active.start)} – {clock(active.end)}</b>
+            </div>
+            <p className="verdictLine">
+              <strong className={active.verdict==='good'?'green':active.verdict==='bad'?'red':''}>
+                {active.verdict==='good'?'What you did right: ':active.verdict==='bad'?'What you did wrong: ':'What happened: '}
+              </strong>
+              {active.detail}
+            </p>
+            {active.coaching&&<p className="coachingLine">
+              <strong>{active.verdict==='bad'?'What to do instead: ':'Next step: '}</strong>
+              {active.coaching}
+            </p>}
             {clip&&!activeHasVod&&<div className="between">
               <small>{converting?data.job.message:'This moment hasn’t been converted to video yet.'}</small>
               {replay?.canOpen&&!converting&&<button className="link" disabled={locked} onClick={()=>start('autoCapture',{momentId:active.id})}><Video size={14}/>Convert {active.title} to MP4 ({clock(activeSeconds)})</button>}
@@ -284,13 +301,16 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
           <div className="timeStats"><Clock3 size={15}/> {clock(game.reviewSeconds)} to review · {Math.round(100*(1-game.reviewSeconds/game.duration))}% shorter</div>
           <div className="eventList">
             {moments.filter(m=>filter==='all'||m.kind===filter).map(m=>{
-              const Icon=kinds[m.kind][1]
-              return <button key={m.id} className={'event '+m.kind+(active.id===m.id?' picked':'')} onClick={()=>selectMoment(m)}>
-                <Icon size={16}/><b>{clock(m.time)}</b><span>{m.title}</span>{videoFor(m)&&<Film size={14}/>}
+              const Icon=(kinds[m.kind]||kinds.opening)[1]
+              const v=m.verdict||'mixed'
+              return <button key={m.id} className={'event '+m.kind+' v-'+v+(active.id===m.id?' picked':'')} onClick={()=>selectMoment(m)}>
+                <Icon size={16}/><b>{clock(m.time)}</b><span className="eventTitle">{m.title}</span>
+                <em className={'eventTag '+v}>{v==='good'?'Right':v==='bad'?'Wrong':'Even'}</em>
+                {videoFor(m)&&<Film size={14}/>}
               </button>
             })}
           </div>
-          <p className="hint">{game.hasTimeline?'Teamfights are estimated from nearby kills and shared participants.':'Only the opening is available without a verified timeline.'}
+          <p className="hint">{game.hasTimeline?'Click any highlight to see explicitly what went right or wrong, whether a fight/trade was worth taking, and wave/farm calls.':'Only the opening is available without a verified timeline.'}
             {!demo&&data.hasKey&&<button className="link" disabled={locked} onClick={addTimeline}>Fetch Riot timeline</button>}</p>
           <button className="link more" onClick={()=>{
             desktop.exportHighlights(id,JSON.stringify({id,champion:p.champion,clips:game.clips,moments},null,2))
@@ -298,41 +318,6 @@ export function Review({id,kind,go,open,report,modal,data,reload,tools,revision,
               .catch(e=>report(e.message))
           }}><Download size={14}/>Export clip times</button>
         </section>
-        {opgg&&(opgg.match||opgg.matchup)&&<section className="panel coach">
-          <div className="between">
-            <h2><Target size={19}/>OP.GG &amp; Lolalytics matchup intel</h2>
-            <div className="row">
-              {opgg.matchup?.lolalyticsBuildUrl&&<a className="link" href={opgg.matchup.lolalyticsBuildUrl} target="_blank" rel="noreferrer">Lolalytics Build <ExternalLink size={13}/></a>}
-              {opgg.profileUrl&&<a className="link" href={opgg.profileUrl} target="_blank" rel="noreferrer">OP.GG Profile <ExternalLink size={13}/></a>}
-            </div>
-          </div>
-          {opgg.match&&<div className="verdictCard good" style={{borderLeftColor:'var(--gold)'}}>
-            <div className="verdictHead">
-              {opgg.match.opScore!=null&&<span className={'verdictBadge '+(opgg.match.opRank<=3?'good':opgg.match.opRank>=8?'bad':'')}>OP Score {opgg.match.opScore}/10{opgg.match.opRank?` · #${opgg.match.opRank} in lobby`:''}</span>}
-              {opgg.match.averageTier&&<span className="verdictBadge">{opgg.match.averageTier} Avg</span>}
-              {opgg.match.controlWards!=null&&<span className={'verdictBadge '+(opgg.match.controlWards===0?'bad':'good')}>{opgg.match.controlWards} Control {opgg.match.controlWards===1?'Ward':'Wards'}</span>}
-            </div>
-            {opgg.match.items?.length>0&&<p><strong>Your build:</strong> {opgg.match.items.join(' · ')}</p>}
-            {(opgg.match.peakMinute!=null||opgg.match.objectives?.towers!=null)&&<small>
-              {opgg.match.peakMinute!=null&&`Impact peaked at ${opgg.match.peakMinute}:00 (${opgg.match.peakScore})`}
-              {opgg.match.dipMinute!=null&&` · dipped at ${opgg.match.dipMinute}:00 (${opgg.match.dipScore})`}
-              {opgg.match.objectives?.dragons!=null&&` · Team objectives: ${opgg.match.objectives.dragons} Drakes, ${opgg.match.objectives.barons??0} Barons, ${opgg.match.objectives.towers??0} Towers`}
-            </small>}
-          </div>}
-          {opgg.matchup&&<div className="verdictCard">
-            <div className="verdictHead">
-              <span className="verdictBadge">{names(p.champion)}{opgg.matchup.opponent?' vs '+names(opgg.matchup.opponent):''}</span>
-              {opgg.matchup.champWinRate!=null&&<span className="verdictBadge">{opgg.matchup.champWinRate}% Patch WR{opgg.matchup.champTier?` · Tier ${opgg.matchup.champTier}`:''}</span>}
-              {opgg.matchup.laneAdvantage&&<span className={'verdictBadge '+(opgg.matchup.laneAdvantage.toLowerCase()===p.champion.toLowerCase()?'good':'bad')}>{opgg.matchup.laneAdvantage} lane edge</span>}
-            </div>
-            {opgg.matchup.tip&&<p><strong>Counter-play:</strong> {opgg.matchup.tip}</p>}
-            {opgg.matchup.coreItems?.length>0&&<p><strong>Meta core{opgg.matchup.coreWinRate?` (${opgg.matchup.coreWinRate}% WR)`:''}:</strong> {opgg.matchup.coreItems.join(' → ')}{opgg.matchup.boots?' · '+opgg.matchup.boots:''}</p>}
-            {(opgg.matchup.keystone||opgg.matchup.skillOrder)&&<small>
-              {opgg.matchup.keystone&&`Runes: ${opgg.matchup.runesPrimary.join(' / ')}`}
-              {opgg.matchup.skillOrder&&` · Skill max: ${opgg.matchup.skillOrder}`}
-            </small>}
-          </div>}
-        </section>}
         {!demo&&<section className="panel coach"><h2>My notes</h2>
           <textarea rows="4" maxLength={5000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="What will you practice next game?"/>
           <div className="between"><button className="secondary" onClick={()=>edit({notes})}><Save size={15}/>Save notes</button>

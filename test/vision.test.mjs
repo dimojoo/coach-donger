@@ -293,6 +293,21 @@ test('subscription CLI providers stage isolated frames, pass read-only flags and
   assert.equal(codex.model, 'ChatGPT Sub · gpt-5')
   assert.ok(runs[1].args.includes('--image'))
   assert.ok(runs[1].args.includes('read-only'))
+
+  const agy = await reviewVision({ sources, config: { provider: 'agy-cli', model: 'gemini-4-neon-high' } }, cliIo)
+  assert.equal(agy.model, 'Antigravity · gemini-4-neon-high')
+  assert.ok(runs[2].args.includes('--mode'))
+  assert.ok(runs[2].args.includes('gemini-4-neon-high'))
+
+  const quotaIo = {
+    ...mockMedia(4),
+    findCli: name => `/fake/bin/${name}`,
+    runCli: async () => 'error: Individual quota reached. Resets in 20m.\nAGY_ERROR: {"error_code":429}'
+  }
+  await assert.rejects(
+    reviewVision({ sources, config: { provider: 'agy-cli', model: 'gemini-4-carbon-medium' } }, quotaIo),
+    /Individual quota reached/i
+  )
 })
 
 test('prepareReviewPack creates a contact sheet and panel-mapped web chat prompt', async t => {
