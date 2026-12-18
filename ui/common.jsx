@@ -36,8 +36,8 @@ export function Modal({ title, close, children }) {
   useEffect(() => { ref.current.showModal() }, [])
   return <dialog ref={ref} onCancel={close} onClick={e => { if (e.target === ref.current) close() }}>
     <div className="modal">
-      <div className="between"><h2>{title}</h2><button className="icon" onClick={close} aria-label="Close"><X size={20} /></button></div>
-      {children}
+      <div className="between modalHead"><h2>{title}</h2><button className="icon" onClick={close} aria-label="Close"><X size={20} /></button></div>
+      <div className="modalBody">{children}</div>
     </div>
   </dialog>
 }

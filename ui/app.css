@@ -1065,7 +1065,17 @@ dialog{
     inset 0 0 0 1px rgba(200, 155, 60, .25);
 }
 dialog::backdrop{background:rgba(1, 8, 16, .82);backdrop-filter:blur(5px)}
-.modal{padding:24px 26px;display:grid;gap:17px}
+.modal{padding:0;display:flex;flex-direction:column}
+.modalHead{
+  position:sticky;
+  top:0;
+  z-index:10;
+  padding:18px 26px;
+  background:#081526;
+  border-bottom:1px solid #2b2418;
+  box-shadow:0 4px 14px rgba(0, 0, 0, .4);
+}
+.modalBody{padding:20px 26px 24px;display:grid;gap:17px}
 .modal h2{font-size:18px;color:var(--gold-light)}
 .modal h3{font-size:13px}
 .modal h3 svg{margin-right:5px;color:var(--gold)}
