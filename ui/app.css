@@ -869,6 +869,13 @@ aside{display:grid;gap:18px;min-width:0}
 .vodTag.ready{color:var(--teal);background:rgba(10, 50, 60, .7);border-color:rgba(10, 200, 185, .42)}
 .vodTag.replay{color:var(--gold-pale);background:rgba(46, 36, 16, .65);border-color:rgba(200, 155, 60, .4)}
 .vodTag.pending{color:var(--muted);background:rgba(18, 32, 51, .65);border-color:#26384d}
+.historySyncBar{
+  padding:11px 22px;
+  border-top:1px solid #1b2838;
+  background:rgba(4, 12, 22, .7);
+  flex-wrap:wrap;
+  gap:10px;
+}
 .count{
   font:700 11px 'Inter Variable',sans-serif;
   color:var(--gold-light);

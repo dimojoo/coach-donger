@@ -130,7 +130,7 @@ function ClimbRoadmap({climb,opgg,open,modal,compact=false}) {
   </section>
 }
 
-function HistoryList({games,open,all,page,go,keep=10}) {
+function HistoryList({games,open,all,page,go,modal,keep=10}) {
   const [filter,setFilter]=useState('all')
   const [showCount,setShowCount]=useState(all?'20':'10')
   const rows=games.filter(g=>filter==='all'||filter==='win'&&g.player.win||filter==='loss'&&g.player.win===false||
@@ -142,12 +142,14 @@ function HistoryList({games,open,all,page,go,keep=10}) {
     ['20','Show 20'],
     ['50','Show 50'],
     ['100','Show 100'],
+    ['250','Show 250'],
     ['all',`Show all (${rows.length})`]
   ]
   const nextCount=()=>{
     if(limit<20) setShowCount('20')
     else if(limit<50) setShowCount('50')
     else if(limit<100) setShowCount('100')
+    else if(limit<250) setShowCount('250')
     else setShowCount('all')
   }
   return <section className="panel history">
@@ -188,6 +190,10 @@ function HistoryList({games,open,all,page,go,keep=10}) {
     {!rows.length && <p className="empty">No matches for this filter.</p>}
     {limit<rows.length?<button className="link more" onClick={nextCount}>Show more games ({rows.length-limit} remaining) <ArrowRight size={16}/></button>:
       page==='home'&&<button className="link more" onClick={()=>go('reviews')}>All match reviews <ArrowRight size={16}/></button>}
+    {modal&&games.length<50&&<div className="between historySyncBar">
+      <small>League’s client only stores ~20 recent games locally. Load hundreds or 1,000+ games from your full season via Riot Match-v5.</small>
+      <button className="link" onClick={()=>modal('sync')}>Sync full season <ArrowRight size={14}/></button>
+    </div>}
   </section>
 }
 
@@ -361,7 +367,7 @@ export function Overview({data,page,go,open,modal,refresh,checking}) {
       <Chart games={games} timelineGames={climb?.timelineGames} climb={climb} open={open} initial="kp"/>
       <button className="secondary" onClick={()=>modal('sync')}>Refresh OP.GG &amp; Riot history</button>
     </div>:<div className={'dashboard '+(reviewing?'full':'')}>
-      <HistoryList games={reviewing?library:games.length?games:data.games} open={open} all={reviewing} page={page} go={go} keep={data.settings.keep}/>
+      <HistoryList games={reviewing?library:games.length?games:data.games} open={open} all={reviewing} page={page} go={go} modal={modal} keep={data.settings.keep}/>
       {!reviewing && <aside>
         <section className="panel progress">
           <div className="between"><h2>Latest {Math.min(data.settings.keep, games.length || data.settings.keep)} VOD progress</h2><span className="fraction">{games.slice(0,data.settings.keep).filter(g=>g.reviewed).length} / {Math.min(data.settings.keep, games.length)}</span></div>

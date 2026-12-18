@@ -92,7 +92,8 @@ const defaultCatalog = {
 
 function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
   const [busy,setBusy]=useState(false)
-  const [input,setInput]=useState({riotId:data.account || '',platform:data.games[0]?.id.split('_')[0] || 'NA1',queue:'420',from:new Date().getFullYear()+'-01-01'})
+  const [input,setInput]=useState({riotId:data.account || '',platform:data.games[0]?.id.split('_')[0] || 'NA1',queue:'420',from:new Date().getFullYear()+'-01-01',batch:'80'})
+  const [riotApiKey,setRiotApiKey]=useState('')
   const [msg,setMsg]=useState('')
   const [start,setStart]=useState(0)
   const [keep,setKeep]=useState(data.settings.keep)
@@ -159,10 +160,11 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
     if(result.id){close();open(result)}
   })
   const sync=()=>run(async()=>{
-    const r=await api('sync',{...input,start})
+    const r=await api('sync',{...input,start,batch:Number(input.batch||80),...(riotApiKey.trim()?{riotApiKey:riotApiKey.trim()}:{})})
+    if(riotApiKey.trim()) setRiotApiKey('')
     await reload()
     setStart(r.nextStart)
-    setMsg(r.count+' games imported. '+r.skipped+' already saved or unavailable. '+(r.nextStart==null?'History complete for this filter.':''))
+    setMsg(r.count+' games imported. '+r.skipped+' already saved or unavailable.'+(r.rateLimited?' '+r.rateLimited:'')+(r.nextStart==null?' History complete for this filter.':''))
   })
   return <Modal title={{settings:'Settings',sync:'Sync match history',import:'Import match'}[kind]} close={close}>
     {kind==='settings'?<>
@@ -285,10 +287,22 @@ function Sheet({kind,data,modal,open,reload,report,stop,tools,checkTools}) {
         setMsg(`Synced OP.GG profile for ${prof.riotId} (${prof.rankLabel}${prof.winRate!=null?' · '+prof.winRate+'% WR':''}).`)
       })}>{busy?<Spinner/>:<RefreshCw size={16}/>}Sync OP.GG Profile &amp; Stats (Free)</button>
       <div className="aiBox">
-        <h3>Riot Match-v5 Season Sync <small>(optional)</small></h3>
-        {!data.hasKey&&<div className="notice"><CircleHelp size={19}/><p>Optional: add <code>RIOT_API_KEY</code> to <code>.env</code> for 10-at-a-time Riot history imports. Local replays and OP.GG stats work without any key.</p></div>}
-        <label>Since<input type="date" {...field('from')}/></label>
-        <button className="secondary wide" disabled={busy||!data.hasKey||start===null} onClick={sync}>{busy?<Spinner/>:<CloudDownload size={17}/>}{start?'Sync next 10 from Riot':'Sync Riot Match-v5'}</button>
+        <div className="between">
+          <h3>Full Season Match History (Riot API)</h3>
+          <a className="link" href="https://developer.riotgames.com/" target="_blank" rel="noreferrer">Get free key ↗</a>
+        </div>
+        <p>League’s client only keeps your last ~20 games locally. Paste a free Riot Developer API key below (encrypted locally with Windows DPAPI) to pull hundreds or 1,000+ games from your entire season.</p>
+        <label>Riot API key {data.riotKeyHint&&<small>(saved: {data.riotKeyHint})</small>}
+          <div className="row">
+            <input type="password" value={riotApiKey} onChange={e=>setRiotApiKey(e.target.value)} placeholder={data.hasKey?'Saved — paste new key to replace':'RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'}/>
+            {data.hasKey&&<button type="button" className="secondary" disabled={busy} onClick={()=>run(async()=>{await api('sync',{clearRiotKey:true});await reload();setMsg('Saved Riot API key removed.')})}>Clear</button>}
+          </div>
+        </label>
+        <div className="fieldRow">
+          <label>Since<input type="date" {...field('from')}/></label>
+          <label>Games per sync<select {...field('batch')}><option value="20">20 games</option><option value="50">50 games</option><option value="80">80 games (recommended)</option><option value="150">150 games</option></select></label>
+        </div>
+        <button className="secondary wide" disabled={busy||(!data.hasKey&&!riotApiKey.trim())||start===null} onClick={sync}>{busy?<Spinner/>:<CloudDownload size={17}/>}{start?`Sync next ${input.batch} games from Riot (offset ${start})`:`Sync ${input.batch} games from Riot`}</button>
       </div>
     </>}
     {msg&&<p role="status" className="notice">{msg}</p>}

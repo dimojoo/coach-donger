@@ -7,7 +7,7 @@ import { defaultReplays, openStore, Library } from '../lib/library.mjs'
 import { Watcher } from '../lib/watcher.mjs'
 import { readRofl } from '../lib/rofl.mjs'
 import { normalizeMatch } from '../lib/analysis.mjs'
-import { fetchMatch, fetchTimeline, syncSeason } from '../lib/riot.mjs'
+import { fetchMatch, fetchTimeline, setRiotApiKey, syncSeason } from '../lib/riot.mjs'
 import { Jobs } from '../lib/jobs.mjs'
 import { findCli, prepareReviewPack, providers, visionStatus } from '../lib/vision.mjs'
 import { replayStatus } from '../lib/record.mjs'
@@ -105,7 +105,8 @@ function envApiKey(provider) {
     gemini: process.env.GEMINI_API_KEY,
     openai: process.env.OPENAI_API_KEY,
     anthropic: process.env.ANTHROPIC_API_KEY,
-    custom: process.env.OPENAI_COMPATIBLE_API_KEY
+    custom: process.env.OPENAI_COMPATIBLE_API_KEY,
+    riot: process.env.RIOT_API_KEY
   }
   return map[provider]?.trim() || ''
 }
@@ -115,7 +116,7 @@ function maskKey(key) {
 }
 
 function setApiKey(provider, rawKey) {
-  if (!Object.hasOwn(providers, provider) || (!providers[provider].needsKey && provider !== 'custom')) return
+  if (provider !== 'riot' && (!Object.hasOwn(providers, provider) || (!providers[provider].needsKey && provider !== 'custom'))) return
   const key = String(rawKey || '').trim()
   if (!key) return
   if (/[\r\n\x00-\x1f]/.test(key) || key.length > 512) {
@@ -233,8 +234,11 @@ const overview = () => {
   const base = library.overview()
   const opggSnapshot = opgg.getProfileSnapshot()
   const climb = buildClimbProfile({ localGames: base.games, opgg: opggSnapshot })
+  const riotKey = readApiKey('riot')
   return {
     ...base,
+    hasKey: !!riotKey,
+    riotKeyHint: secrets.keys?.riot?.hint || (process.env.RIOT_API_KEY?.trim() ? 'From .env' : ''),
     ai: publicAiSettings(),
     opgg: opggSnapshot,
     climb,
@@ -696,7 +700,8 @@ function registerIpc() {
   handle('coach:timeline', async ({ id, player }) => {
     const game = db.matches[id]
     if (!game || !game.participants) throw new Error('Select a saved game.')
-    const match = normalizeMatch(await fetchMatch(id), await fetchTimeline(id))
+    const apiKey = readApiKey('riot')
+    const match = normalizeMatch(await fetchMatch(id, apiKey), await fetchTimeline(id, apiKey))
     const who = library.detail(id, Number(player) || undefined).player
     const matchPlayer = match.participants.find(p => p.champion === who.champion && p.team === who.team)
     library.addRiot(match, matchPlayer?.puuid)
@@ -705,20 +710,51 @@ function registerIpc() {
   })
 
   handle('coach:sync', async data => {
-    const { matches, puuid, nextStart, skipped } = await syncSeason({
-      riotId: data.riotId,
-      platform: data.platform,
-      from: data.from,
-      queue: data.queue,
-      start: Number(data.start || 0),
-      count: 10,
-      knownIds: Object.values(db.matches).filter(m => m.synced).map(m => m.id)
-    })
-    const normalized = matches.map(m => normalizeMatch(m))
-    for (const match of normalized) library.addRiot(match, puuid)
-    db.riotName = data.riotId
-    save()
-    return { count: matches.length, nextStart, skipped }
+    if (data.clearRiotKey) {
+      clearApiKey('riot')
+      setRiotApiKey('')
+      return { cleared: true, count: 0, skipped: 0, nextStart: Number(data.start || 0) }
+    }
+    if (typeof data.riotApiKey === 'string' && data.riotApiKey.trim()) {
+      setApiKey('riot', data.riotApiKey.trim())
+    }
+    const apiKey = readApiKey('riot')
+    setRiotApiKey(apiKey)
+    const target = Math.max(10, Math.min(200, Number(data.batch || 50)))
+    let cursor = Number(data.start || 0)
+    let totalImported = 0
+    let totalSkipped = 0
+    let rateLimited = ''
+    while (totalImported + totalSkipped < target && cursor != null) {
+      const remaining = Math.min(10, target - (totalImported + totalSkipped))
+      try {
+        const { matches, puuid, nextStart, skipped } = await syncSeason({
+          riotId: data.riotId,
+          platform: data.platform,
+          from: data.from,
+          queue: data.queue,
+          start: cursor,
+          count: remaining,
+          knownIds: Object.values(db.matches).filter(m => m.synced).map(m => m.id),
+          apiKey
+        })
+        const normalized = matches.map(m => normalizeMatch(m))
+        for (const match of normalized) library.addRiot(match, puuid)
+        db.riotName = data.riotId
+        save()
+        totalImported += matches.length
+        totalSkipped += skipped
+        cursor = nextStart
+        if (matches.length) notifyWindow()
+      } catch (err) {
+        if (err?.status === 429 && (totalImported > 0 || totalSkipped > 0)) {
+          rateLimited = err.message
+          break
+        }
+        throw err
+      }
+    }
+    return { count: totalImported, nextStart: cursor, skipped: totalSkipped, rateLimited }
   })
 
   handle('coach:saveClip', async ({ id, key }) => {
